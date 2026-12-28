@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>معالجة النقاط الملونة - InDesign</title>
+<style>
+  :root { --bg:#f6f5f1; --card:#fff; --ink:#1d1d1b; --mute:#6b6a63; --line:#dcdad2; --acc:#1f6f5c; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#17181a; --card:#212225; --ink:#ececea; --mute:#9a9a94; --line:#34363a; --acc:#4cc2a1; --bad:#ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 "Segoe UI", Tahoma, sans-serif; }
+  main { max-width:520px; margin:24px auto; padding:0 16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:12px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  #status { font-size:13px; color:var(--mute); }
+  #status.err { color:var(--bad); }
+  label { display:block; font-size:13px; color:var(--mute); margin-bottom:4px; }
+  select, input, button { font:inherit; color:inherit; }
+  select, input[type=password], input[type=text] { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); }
+  button { padding:8px 12px; border:1px solid var(--line); border-radius:8px; background:var(--card); cursor:pointer; }
+  button:hover { border-color:var(--acc); }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
+  .row { display:flex; gap:8px; margin-top:8px; }
+  .row > * { flex:1; }
+  #remainBox { text-align:center; }
+  #remaining { font-size:44px; font-weight:700; line-height:1.1; color:var(--acc); }
+  #settings .actions { display:grid; gap:8px; margin-top:12px; }
+  #settings .actions button { text-align:start; }
+  kbd { font:12px monospace; background:var(--bg); border:1px solid var(--line); border-radius:4px; padding:1px 6px; margin-inline-end:6px; }
+  #context { margin:8px 0 0; padding:10px; background:var(--bg); border-radius:8px; min-height:48px; word-break:break-word; }
+  #context b { background:var(--acc); color:#fff; border-radius:3px; padding:0 5px; }
+  #counter { font-weight:600; }
+  footer { text-align:center; color:var(--mute); font-size:12px; margin-top:16px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1>معالجة النقاط الملونة</h1>
+    <div id="status">جارٍ الاتصال بـ InDesign…</div>
+  </div>
+
+  <div class="card">
+    <label for="color">لون النقاط</label>
+    <select id="color"></select>
+    <div class="row">
+      <button id="pick">لون النص المحدد</button>
+      <button id="reload">تحديث الألوان</button>
+    </div>
+    <div class="row">
+      <button id="search" class="primary">ابحث (Shift+8)</button>
+    </div>
+  </div>
+
+  <div class="card" id="remainBox">
+    <label>المتبقي</label>
+    <div id="remaining">-</div>
+  </div>
+
+  <div class="card" id="pairRow" hidden>
+    <label for="pairBox">رمز الاقتران (يظهر في نافذة الخادم على جهازك)</label>
+    <input id="pairBox" type="password" autocomplete="off">
+    <div class="row"><button id="pairBtn" class="primary">اقتران</button></div>
+  </div>
+
+  <div class="card" id="passRow">
+    <label for="pass">كلمة السر لإظهار الإعدادات</label>
+    <input id="pass" type="password" autocomplete="off">
+  </div>
+
+  <div class="card" id="settings" hidden>
+    <div id="counter">ابحث أولاً</div>
+    <p id="context"></p>
+    <div class="actions">
+      <button data-n="1"><kbd>Shift+1</kbd>حذف النقطة</button>
+      <button data-n="2"><kbd>Shift+2</kbd>تحويلها إلى فارزة ،</button>
+      <button data-n="3"><kbd>Shift+3</kbd>تحويلها إلى فارزة منقوطة ؛</button>
+      <button data-n="4"><kbd>Shift+4</kbd>إبقاء النقطة (بالأسود) وإضافة فقرة ¶</button>
+      <button data-n="5"><kbd>Shift+5</kbd>التالية</button>
+      <button data-n="6"><kbd>Shift+6</kbd>السابقة</button>
+      <button data-n="7"><kbd>Shift+7</kbd>تلوينها بالأسود والانتقال للتالية</button>
+      <button id="fold"><kbd>Shift+0</kbd>طي الإعدادات</button>
+    </div>
+  </div>
+
+  <footer>تطوير: مصطفى الجنابي © 2027</footer>
+</main>
+
+<script>
+const PASSWORD = "Aa123443223";
+const INJECTED = "__TOKEN__";   // يحقنه الخادم المحلي؛ على GitHub يبقى كما هو فيُطلب رمز الاقتران
+const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname) && location.port === "3939";
+const BASE = LOCAL ? "" : "http://localhost:3939";
+let TOKEN = INJECTED.startsWith("__") ? (localStorage.getItem("pairToken") || "") : INJECTED;
+const $ = id => document.getElementById(id);
+const state = { key: null, index: 0 };
+let busy = false;
+
+const MESSAGES = {
+  no_doc: "متصل بـ InDesign — افتح مستنداً أولاً",
+  bad_color: "هذا اللون غير موجود في المستند الحالي",
+  no_selection_color: "حدّد نصاً ملوناً بلون موجود في لوحة Swatches",
+  indesign: "تعذّر تنفيذ الأمر في InDesign",
+  timeout: "انتهت مهلة InDesign",
+};
+
+function setStatus(text, isErr) {
+  $("status").textContent = text;
+  $("status").className = isErr ? "err" : "";
+}
+
+async function call(cmd, extra) {
+  const r = await fetch(BASE + "/api", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-token": TOKEN },
+    body: JSON.stringify(Object.assign({ cmd }, extra || {})),
+  });
+  if (r.status === 403) throw new Error("token");
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+
+// ينفّذ أمراً واحداً في كل مرة؛ يتجاهل الضغطات أثناء التنفيذ حتى لا تُطبَّق على نقطة قديمة
+async function run(cmd, extra) {
+  if (busy) return null;
+  busy = true;
+  setStatus("جارٍ التنفيذ…");
+  try {
+    const res = await call(cmd, extra);
+    if (res.error) {
+      setStatus((MESSAGES[res.error] || "خطأ: " + res.error) + (res.message ? " (" + res.message + ")" : ""), res.error !== "no_doc");
+    } else {
+      setStatus("متصل بـ InDesign" + (res.doc ? " — " + res.doc : ""));
+    }
+    return res;
+  } catch (e) {
+    if (e.message === "token") {
+      $("pairRow").hidden = false;
+      setStatus("رمز الاقتران غير صحيح أو الموقع غير مسموح في config.json", true);
+    } else {
+      setStatus("تعذّر الاتصال بالخادم المحلي. تأكد أنه يعمل على جهازك، وأن المتصفح سمح للموقع بالوصول إلى جهازك.", true);
+    }
+    return null;
+  } finally { busy = false; }
+}
+
+function render(res) {
+  if (!res || res.error) return;
+  if (typeof res.count === "number") $("remaining").textContent = res.count;
+  const ctx = $("context");
+  ctx.textContent = "";
+  if (!res.count) {
+    state.key = null;
+    $("counter").textContent = res.done ? "انتهت النقاط 🎉" : "لا توجد نقاط بهذا اللون";
+    return;
+  }
+  state.key = res.key;
+  state.index = res.index;
+  $("counter").textContent = "النقطة " + (res.index + 1) + " من " + res.count +
+    (res.status === "moved" ? " — تغيّر الموضع فعُرضت من جديد" : res.status === "wrapped" ? " — عدنا إلى البداية" : "");
+  const dot = document.createElement("b");
+  dot.textContent = ".";
+  ctx.append(res.before || "", dot, res.after || "");
+}
+
+async function loadSwatches() {
+  const res = await run("swatches");
+  if (!res || !res.swatches) return;
+  const sel = $("color");
+  sel.textContent = "";
+  for (const n of res.swatches) sel.add(new Option(n, n));
+  const last = localStorage.getItem("lastColor");
+  if (last && res.swatches.includes(last)) sel.value = last;
+}
+
+async function search() {
+  const color = $("color").value;
+  if (!color) return setStatus("اختر لوناً أولاً", true);
+  localStorage.setItem("lastColor", color);
+  render(await run("search", { color }));
+}
+
+async function act(n) {
+  if (!state.key) return setStatus("ابحث أولاً (Shift+8)", true);
+  render(await run("act", { color: $("color").value, key: state.key, index: state.index, action: n }));
+}
+
+function setOpen(open) {
+  $("settings").hidden = !open;
+  $("passRow").hidden = open;
+  if (!open) $("pass").focus();
+}
+
+$("search").onclick = search;
+$("reload").onclick = loadSwatches;
+$("color").onchange = () => { state.key = null; };
+$("fold").onclick = () => setOpen(false);
+$("pick").onclick = async () => {
+  const res = await run("selectionColor");
+  if (res && res.color) { $("color").value = res.color; state.key = null; }
+};
+for (const b of document.querySelectorAll("[data-n]")) b.onclick = () => act(Number(b.dataset.n));
+$("pass").oninput = () => {
+  if ($("pass").value === PASSWORD) { $("pass").value = ""; setOpen(true); }
+};
+
+// الاختصارات تعمل سواء كانت الإعدادات مطوية أم مفتوحة
+document.addEventListener("keydown", e => {
+  const m = /^Digit([0-8])$/.exec(e.code);
+  if (!e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || !m) return;
+  e.preventDefault();
+  const n = Number(m[1]);
+  if (n === 0) setOpen(false);
+  else if (n === 8) search();
+  else act(n);
+});
+
+async function start() {
+  await run("ping");
+  await loadSwatches();
+}
+$("pairBtn").onclick = () => {
+  TOKEN = $("pairBox").value.trim();
+  localStorage.setItem("pairToken", TOKEN);
+  $("pairBox").value = "";
+  $("pairRow").hidden = true;
+  start();
+};
+
+if (!TOKEN) {
+  $("pairRow").hidden = false;
+  setStatus("اكتب رمز الاقتران لربط الصفحة بالخادم على جهازك", true);
+} else {
+  start();
+}
+</script>
+</body>
+</html>
