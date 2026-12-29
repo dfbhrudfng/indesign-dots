@@ -33,13 +33,36 @@
   #context b { background:var(--acc); color:#fff; border-radius:3px; padding:0 5px; }
   #counter { font-weight:600; }
   footer { text-align:center; color:var(--mute); font-size:12px; margin-top:16px; }
+  textarea { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg);
+             font:13px/1.5 Consolas, monospace; resize:vertical; direction:ltr; text-align:left; }
+  input[type=text] { margin-bottom:8px; }
+  .sitem { display:flex; align-items:center; gap:6px; padding:8px 0; border-bottom:1px solid var(--line); }
+  .sitem .nm { flex:1; word-break:break-word; }
+  .sitem button { padding:4px 10px; font-size:14px; }
+  #sOut { margin:8px 0 0; padding:8px; background:var(--bg); border-radius:8px; white-space:pre-wrap; word-break:break-word; min-height:20px; font:13px/1.5 Consolas, monospace; direction:ltr; text-align:left; }
+  #sOut.err { color:var(--bad); }
+  .empty { color:var(--mute); font-size:14px; }
+  label.chk { display:flex; gap:6px; align-items:center; margin:8px 0 0; }
   summary { cursor:pointer; }
   details ol { padding-inline-start:20px; margin:8px 0; }
+  #lock { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px; }
+  .lockcard { width:100%; max-width:360px; }
+  #lockMsg { margin-top:8px; font-size:13px; color:var(--bad); min-height:20px; }
   [hidden] { display:none !important; }
 </style>
 </head>
 <body>
-<main>
+<div id="lock">
+  <div class="card lockcard">
+    <h1>معالجة النقاط الملونة</h1>
+    <label for="lockPass">كلمة السر</label>
+    <input id="lockPass" type="password" autocomplete="off">
+    <div class="row"><button id="lockBtn" class="primary">دخول</button></div>
+    <div id="lockMsg"></div>
+  </div>
+</div>
+
+<main id="app" hidden>
   <div class="card">
     <h1>معالجة النقاط الملونة</h1>
     <div id="status">جارٍ الاتصال بـ InDesign…</div>
@@ -99,6 +122,31 @@
     </div>
   </div>
 
+  <div class="card" id="scriptsCard">
+    <h1 style="font-size:18px">السكريبتات</h1>
+    <div id="scriptList"></div>
+
+    <label for="sName" style="margin-top:12px">اسم السكريبت</label>
+    <input id="sName" type="text" autocomplete="off">
+    <label for="sCode">الكود (JavaScript / ExtendScript الخاص بـ InDesign)</label>
+    <textarea id="sCode" rows="9" spellcheck="false" placeholder="app.activeDocument.name;"></textarea>
+    <div class="row">
+      <button id="sSave" class="primary">حفظ</button>
+      <button id="sRunNow">تشغيل الآن</button>
+      <button id="sNew">جديد</button>
+    </div>
+    <div class="row">
+      <button id="sOpen">فتح ملف .jsx</button>
+      <button id="sExport">نسخة احتياطية</button>
+      <button id="sImport">استيراد</button>
+    </div>
+    <label class="chk"><input type="checkbox" id="sConfirm" checked> اسأل قبل التشغيل</label>
+    <input type="file" id="fileJsx" accept=".jsx,.js,.txt" hidden>
+    <input type="file" id="fileImport" accept=".json,application/json" hidden>
+    <pre id="sOut"></pre>
+    <p class="empty">تُحفظ السكريبتات في هذا المتصفح فقط. استعمل «نسخة احتياطية» لنقلها إلى متصفح أو جهاز آخر. شغّل سكريبتات تثق بها فقط، فهي تعمل بصلاحيات InDesign كاملة.</p>
+  </div>
+
   <footer>تطوير: مصطفى الجنابي © 2027</footer>
 </main>
 
@@ -108,7 +156,7 @@ $Host.UI.RawUI.WindowTitle = "InDesign Connector"
 $Port    = 3939
 $Token   = "@@TOKEN@@"
 $Origins = @("@@ORIGIN@@")
-$Allowed = @("ping", "swatches", "selectionColor", "search", "act")
+$Allowed = @("ping", "swatches", "selectionColor", "search", "act", "runScript")
 
 $Template = @'
 // \u064a\u064f\u0646\u0641\u064e\u0651\u0630 \u062f\u0627\u062e\u0644 InDesign. \u0627\u0644\u0645\u062a\u063a\u064a\u0631 __cmd \u064a\u062d\u0642\u0646\u0647 \u0627\u0644\u062e\u0627\u062f\u0645 \u0642\u0628\u0644 \u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062f.
@@ -283,6 +331,29 @@ function Asc([string]$s) {
   })
 }
 
+# Wrapper used for user scripts: one undo step, errors caught (no blocking dialog), JSON result
+$Wrapper = @'
+(function () {
+  function S(s) {
+    s = String(s); var r = '"';
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charAt(i), n = s.charCodeAt(i);
+      if (c === '"') r += '\\"';
+      else if (c === "\\") r += "\\\\";
+      else if (n < 32 || n > 126) r += "\\u" + ("0000" + n.toString(16)).slice(-4);
+      else r += c;
+    }
+    return r + '"';
+  }
+  try {
+    var r = app.doScript(File(%%PATH%%), ScriptLanguage.JAVASCRIPT, undefined, UndoModes.ENTIRE_SCRIPT, %%NAME%%);
+    return '{"ok":true,"result":' + S(r === undefined || r === null ? "" : r) + '}';
+  } catch (e) {
+    return '{"error":"script","message":' + S(e.message + (e.line ? " (line " + e.line + ")" : "")) + '}';
+  }
+})();
+'@
+
 $script:app = $null
 function Run-InDesign([string]$jsx) {
   $err = "unknown"
@@ -345,6 +416,24 @@ while ($listener.IsListening) {
     $in = $raw | ConvertFrom-Json
     if ($Allowed -notcontains $in.cmd) { Send $ctx 400 '{"error":"unknown_cmd"}' $echo; continue }
 
+    if ([string]$in.cmd -eq "runScript") {
+      $code = [string]$in.code
+      if ($code.Length -gt 300000) { Send $ctx 400 '{"error":"too_big"}' $echo; continue }
+      $id = [guid]::NewGuid().ToString("N")
+      $dir = [IO.Path]::GetTempPath()
+      $userFile = Join-Path $dir ("idu_" + $id + ".jsx")
+      $wrapFile = Join-Path $dir ("idw_" + $id + ".jsx")
+      $pathJson = Asc (ConvertTo-Json -Compress -InputObject ($userFile -replace '\\', '/'))
+      $nameJson = Asc (ConvertTo-Json -Compress -InputObject ([string]$in.name))
+      [IO.File]::WriteAllText($userFile, (Asc $code), [Text.Encoding]::ASCII)
+      [IO.File]::WriteAllText($wrapFile, $Wrapper.Replace("%%PATH%%", $pathJson).Replace("%%NAME%%", $nameJson), [Text.Encoding]::ASCII)
+      try { $out = Run-InDesign $wrapFile }
+      finally { Remove-Item -LiteralPath $userFile, $wrapFile -Force -ErrorAction SilentlyContinue }
+      if (-not $out -or -not $out.TrimStart().StartsWith("{")) { $out = '{"error":"empty"}' }
+      Send $ctx 200 $out $echo
+      continue
+    }
+
     # only known fields are passed on to InDesign
     $p = @{ cmd = [string]$in.cmd }
     if ($null -ne $in.color)  { $p.color  = [string]$in.color }
@@ -368,7 +457,13 @@ while ($listener.IsListening) {
 </script>
 
 <script>
-const PASSWORD = "Aa123443223";
+const PASS_HASH = "95be3e5f07dd145c0f61dbb769a535e42c6aee2738d7c3dd470b7fa113b057b5";   // SHA-256 لكلمة السر (لا تظهر كلمة السر نفسها في الكود)
+async function sha(text) {
+  if (!(window.crypto && crypto.subtle)) throw new Error("insecure");
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("idweb|" + text));
+  return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("");
+}
+let unlocked = false;
 const INJECTED = "__TOKEN__";   // يحقنه الخادم المحلي؛ على GitHub يبقى كما هو فيُطلب رمز الاقتران
 const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname) && location.port === "3939";
 const BASE = LOCAL ? "" : "http://localhost:3939";
@@ -483,12 +578,17 @@ $("pick").onclick = async () => {
   if (res && res.color) { $("color").value = res.color; state.key = null; }
 };
 for (const b of document.querySelectorAll("[data-n]")) b.onclick = () => act(Number(b.dataset.n));
-$("pass").oninput = () => {
-  if ($("pass").value === PASSWORD) { $("pass").value = ""; setOpen(true); }
+$("pass").oninput = async () => {
+  const v = $("pass").value;
+  if (v.length < 8) return;
+  try {
+    if (await sha(v) === PASS_HASH) { $("pass").value = ""; setOpen(true); }
+  } catch (e) {}
 };
 
 // الاختصارات تعمل سواء كانت الإعدادات مطوية أم مفتوحة
 document.addEventListener("keydown", e => {
+  if (!unlocked) return;
   const m = /^Digit([0-8])$/.exec(e.code);
   if (!e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || !m) return;
   e.preventDefault();
@@ -549,9 +649,191 @@ $("pairBtn").onclick = () => {
   start();
 };
 
-if (!LOCAL && !TOKEN) { TOKEN = newToken(); localStorage.setItem("pairToken", TOKEN); }
-if (!LOCAL) $("connCard").hidden = false;
-start();
+function boot() {
+  if (!LOCAL && !TOKEN) { TOKEN = newToken(); localStorage.setItem("pairToken", TOKEN); }
+  if (!LOCAL) $("connCard").hidden = false;
+  start();
+}
+
+// ---------------- السكريبتات المحفوظة ----------------
+const SKEY = "idweb.scripts";
+let editingId = null;
+
+function loadScripts() {
+  try {
+    const v = JSON.parse(localStorage.getItem(SKEY) || "[]");
+    return Array.isArray(v) ? v : [];
+  } catch (e) { return []; }
+}
+function saveScripts(list) {
+  try { localStorage.setItem(SKEY, JSON.stringify(list)); return true; }
+  catch (e) { setStatus("تعذّر الحفظ: التخزين في المتصفح ممتلئ أو معطّل", true); return false; }
+}
+function sOut(text, isErr) {
+  $("sOut").textContent = text;
+  $("sOut").className = isErr ? "err" : "";
+}
+function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+function renderScripts() {
+  const box = $("scriptList");
+  box.textContent = "";
+  const list = loadScripts();
+  if (!list.length) {
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = "لا توجد سكريبتات محفوظة بعد.";
+    box.append(p);
+    return;
+  }
+  for (const s of list) {
+    const row = document.createElement("div");
+    row.className = "sitem";
+    const nm = document.createElement("span");
+    nm.className = "nm";
+    nm.textContent = s.name;
+    const mk = (label, fn) => {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.onclick = fn;
+      return b;
+    };
+    row.append(nm,
+      mk("تشغيل", () => runCode(s.code, s.name)),
+      mk("تعديل", () => editScript(s.id)),
+      mk("حذف", () => deleteScript(s.id)));
+    box.append(row);
+  }
+}
+
+function editScript(id) {
+  const s = loadScripts().find(x => x.id === id);
+  if (!s) return;
+  editingId = id;
+  $("sName").value = s.name;
+  $("sCode").value = s.code;
+  sOut("جارٍ تعديل: " + s.name);
+  if ($("sName").scrollIntoView) $("sName").scrollIntoView({ block: "center" });
+}
+function deleteScript(id) {
+  const s = loadScripts().find(x => x.id === id);
+  if (!s || !confirm("حذف «" + s.name + "»؟")) return;
+  saveScripts(loadScripts().filter(x => x.id !== id));
+  if (editingId === id) clearEditor();
+  renderScripts();
+}
+function clearEditor() {
+  editingId = null;
+  $("sName").value = "";
+  $("sCode").value = "";
+  sOut("");
+}
+
+function saveCurrent() {
+  const code = $("sCode").value;
+  if (!code.trim()) return sOut("اكتب الكود أولاً", true);
+  const list = loadScripts();
+  const name = $("sName").value.trim() || "سكريبت " + (list.length + 1);
+  const i = list.findIndex(x => x.id === editingId);
+  if (i >= 0) list[i] = Object.assign(list[i], { name, code });
+  else { editingId = newId(); list.push({ id: editingId, name, code }); }
+  $("sName").value = name;
+  if (saveScripts(list)) { renderScripts(); sOut("تم حفظ «" + name + "»"); }
+}
+
+async function runCode(code, name) {
+  if (!code.trim()) return sOut("اكتب الكود أولاً", true);
+  if ($("sConfirm").checked && !confirm("تشغيل «" + (name || "بدون اسم") + "» في InDesign الآن؟")) return;
+  sOut("جارٍ التشغيل…");
+  const res = await run("runScript", { code, name: name || "" });
+  if (!res) return sOut("لم يُنفَّذ: برنامج الربط غير متصل أو هناك أمر قيد التنفيذ", true);
+  if (res.error) return sOut("خطأ: " + (res.message || res.error), true);
+  sOut("تم التنفيذ" + (res.result ? "\nالنتيجة: " + res.result : ""));
+}
+
+function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).replace(/^\uFEFF/, ""));
+    r.onerror = () => reject(r.error);
+    r.readAsText(file, "utf-8");
+  });
+}
+function download(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+$("sSave").onclick = saveCurrent;
+$("sRunNow").onclick = () => runCode($("sCode").value, $("sName").value.trim());
+$("sNew").onclick = clearEditor;
+$("sOpen").onclick = () => $("fileJsx").click();
+$("fileJsx").onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  editingId = null;
+  $("sCode").value = await readFile(f);
+  $("sName").value = f.name.replace(/\.[^.]+$/, "");
+  sOut("تم فتح الملف. اضغط «حفظ» لإضافته إلى القائمة.");
+};
+$("sExport").onclick = () => {
+  const list = loadScripts();
+  if (!list.length) return sOut("لا توجد سكريبتات لتصديرها", true);
+  download("dots-scripts-backup.json", JSON.stringify(list, null, 2), "application/json");
+};
+$("sImport").onclick = () => $("fileImport").click();
+$("fileImport").onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  try {
+    const incoming = JSON.parse(await readFile(f));
+    if (!Array.isArray(incoming)) throw new Error("bad");
+    const list = loadScripts();
+    let added = 0;
+    for (const s of incoming) {
+      if (!s || typeof s.name !== "string" || typeof s.code !== "string") continue;
+      if (list.some(x => x.name === s.name && x.code === s.code)) continue;
+      list.push({ id: newId(), name: s.name, code: s.code });
+      added++;
+    }
+    if (saveScripts(list)) { renderScripts(); sOut("تم استيراد " + added + " سكريبت"); }
+  } catch (err) {
+    sOut("ملف النسخة الاحتياطية غير صالح", true);
+  }
+};
+renderScripts();
+
+// ---- قفل الموقع ----
+function openSite() {
+  unlocked = true;
+  $("lock").hidden = true;
+  $("app").hidden = false;
+  boot();
+}
+async function tryUnlock() {
+  const msg = $("lockMsg");
+  msg.textContent = "";
+  try {
+    const hash = await sha($("lockPass").value);
+    if (hash === PASS_HASH) {
+      sessionStorage.setItem("unlockHash", hash);
+      return openSite();
+    }
+    msg.textContent = "كلمة السر غير صحيحة";
+    $("lockPass").select();
+  } catch (e) {
+    msg.textContent = "يتطلب الموقع اتصالاً آمناً (https) أو التشغيل على localhost";
+  }
+}
+$("lockBtn").onclick = tryUnlock;
+$("lockPass").addEventListener("keydown", e => { if (e.key === "Enter") tryUnlock(); });
+if (sessionStorage.getItem("unlockHash") === PASS_HASH) openSite();
+else $("lockPass").focus();
 </script>
 </body>
 </html>
