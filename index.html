@@ -33,6 +33,8 @@
   #context b { background:var(--acc); color:#fff; border-radius:3px; padding:0 5px; }
   #counter { font-weight:600; }
   footer { text-align:center; color:var(--mute); font-size:12px; margin-top:16px; }
+  summary { cursor:pointer; }
+  details ol { padding-inline-start:20px; margin:8px 0; }
   [hidden] { display:none !important; }
 </style>
 </head>
@@ -59,6 +61,17 @@
     <label>المتبقي</label>
     <div id="remaining">-</div>
   </div>
+
+  <details class="card" id="connCard" hidden open>
+    <summary><b>برنامج الربط مع InDesign</b></summary>
+    <p>الموقع لا يستطيع التحكم في InDesign مباشرة، فنزّل برنامج الربط وشغّله على الجهاز الذي عليه InDesign (Windows):</p>
+    <ol>
+      <li>اضغط «تنزيل برنامج الربط».</li>
+      <li>انقر على الملف المنزَّل مرتين. إن ظهر تحذير من Windows فاختر «مزيد من المعلومات» ثم «تشغيل على أي حال».</li>
+      <li>اترك النافذة السوداء مفتوحة وافتح InDesign، وسيتصل الموقع تلقائياً.</li>
+    </ol>
+    <div class="row"><button id="dl" class="primary">تنزيل برنامج الربط (Windows)</button></div>
+  </details>
 
   <div class="card" id="pairRow" hidden>
     <label for="pairBox">رمز الاقتران (يظهر في نافذة الخادم على جهازك)</label>
@@ -88,6 +101,271 @@
 
   <footer>تطوير: مصطفى الجنابي © 2027</footer>
 </main>
+
+<script type="text/plain" id="connector-src">
+$ErrorActionPreference = "Stop"
+$Host.UI.RawUI.WindowTitle = "InDesign Connector"
+$Port    = 3939
+$Token   = "@@TOKEN@@"
+$Origins = @("@@ORIGIN@@")
+$Allowed = @("ping", "swatches", "selectionColor", "search", "act")
+
+$Template = @'
+// \u064a\u064f\u0646\u0641\u064e\u0651\u0630 \u062f\u0627\u062e\u0644 InDesign. \u0627\u0644\u0645\u062a\u063a\u064a\u0631 __cmd \u064a\u062d\u0642\u0646\u0647 \u0627\u0644\u062e\u0627\u062f\u0645 \u0642\u0628\u0644 \u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062f.
+(function () {
+    var doc = null;
+
+    // ---- \u062a\u062d\u0648\u064a\u0644 \u0627\u0644\u0646\u062a\u064a\u062c\u0629 \u0625\u0644\u0649 JSON (ExtendScript \u0644\u0627 \u064a\u0645\u0644\u0643 JSON) ----
+    function S(s) {
+        s = String(s);
+        var r = '"';
+        for (var i = 0; i < s.length; i++) {
+            var c = s.charAt(i), n = s.charCodeAt(i);
+            if (c === '"') r += '\\"';
+            else if (c === "\\") r += "\\\\";
+            else if (n < 32 || n > 126) r += "\\u" + ("0000" + n.toString(16)).slice(-4);
+            else r += c;
+        }
+        return r + '"';
+    }
+    function J(v) {
+        if (v === null || v === undefined) return "null";
+        var t = typeof v;
+        if (t === "number" || t === "boolean") return String(v);
+        if (t === "string") return S(v);
+        var i, a = [];
+        if (v instanceof Array) {
+            for (i = 0; i < v.length; i++) a.push(J(v[i]));
+            return "[" + a.join(",") + "]";
+        }
+        for (var k in v) if (v.hasOwnProperty(k)) a.push(S(k) + ":" + J(v[k]));
+        return "{" + a.join(",") + "}";
+    }
+
+    // ---- \u0627\u0644\u0628\u062d\u062b ----
+    function getSwatch(name) {
+        var s = doc.swatches.itemByName(name);
+        return s.isValid ? s : null;
+    }
+    function findDots(swatch) {
+        app.findGrepPreferences = NothingEnum.nothing;
+        app.changeGrepPreferences = NothingEnum.nothing;
+        app.findChangeGrepOptions.includeFootnotes = true;
+        app.findChangeGrepOptions.includeHiddenLayers = false;
+        app.findChangeGrepOptions.includeLockedLayersForFind = false;
+        app.findChangeGrepOptions.includeLockedStoriesForFind = false;
+        app.findChangeGrepOptions.includeMasterPages = false;
+        app.findGrepPreferences.findWhat = "\\.";
+        app.findGrepPreferences.fillColor = swatch;
+        var r = doc.findGrep();
+        app.findGrepPreferences = NothingEnum.nothing;
+        return r;
+    }
+    function keyOf(dot) { return dot.parent.toSpecifier() + ":" + dot.index; }
+
+    // ---- \u0627\u0644\u0625\u062c\u0631\u0627\u0621\u0627\u062a ----
+    function blackSwatch() {
+        var b = doc.swatches.itemByName("Black");
+        if (b.isValid) return b;
+        return doc.colors.add({ name: "Black", model: ColorModel.PROCESS,
+                                space: ColorSpace.CMYK, colorValue: [0, 0, 0, 100] });
+    }
+    function addParagraph(dot) {
+        var c = dot.parent;
+        var pos = dot.index + 1;
+        var total = c.characters.length;
+        if (pos < total && /^[ \u00A0\u2009\u200A]$/.test(String(c.characters[pos].contents))) pos++;
+        if (pos < total && String(c.characters[pos].contents) === "\r") return;
+        c.insertionPoints[pos].contents = "\r";
+    }
+    function applyAction(dot, n) {
+        if (n === 1) dot.contents = "";
+        else if (n === 2) dot.contents = "\u060C";
+        else if (n === 3) dot.contents = "\u061B";
+        else if (n === 4) { dot.fillColor = blackSwatch(); addParagraph(dot); }
+        else if (n === 7) dot.fillColor = blackSwatch();
+    }
+
+    // ---- \u0627\u0644\u0639\u0631\u0636: \u062a\u062d\u062f\u064a\u062f \u0627\u0644\u0646\u0642\u0637\u0629 \u0648\u062a\u0648\u0633\u064a\u0637\u0647\u0627 \u062f\u0648\u0646 \u062a\u063a\u064a\u064a\u0631 \u0627\u0644\u062a\u0643\u0628\u064a\u0631 ----
+    function centerOn(dot) {
+        try {
+            app.select(dot);
+            var lw = app.activeWindow;
+            if (!(lw instanceof LayoutWindow)) return;
+            var frames = dot.parentTextFrames;
+            if (frames.length === 0) return;
+            var page = frames[0].parentPage;
+            if (page !== null) lw.activePage = page;
+            app.select(dot);
+            var z = lw.zoomPercentage;
+            lw.zoomPercentage = (z < 3999) ? z + 1 : z - 1;
+            lw.zoomPercentage = z;
+        } catch (e) {}
+    }
+    function info(dot, idx, total) {
+        var c = dot.parent, before = "", after = "";
+        var a = Math.max(0, dot.index - 40);
+        var b = Math.min(c.characters.length - 1, dot.index + 40);
+        try { if (dot.index > a) before = c.characters.itemByRange(a, dot.index - 1).texts[0].contents; } catch (e1) {}
+        try { if (b > dot.index) after = c.characters.itemByRange(dot.index + 1, b).texts[0].contents; } catch (e2) {}
+        return { count: total, index: idx, key: keyOf(dot), before: before, after: after };
+    }
+    function show(results, idx, extra) {
+        if (results.length === 0) return { count: 0 };
+        var o = info(results[idx], idx, results.length);
+        if (extra) for (var k in extra) o[k] = extra[k];
+        centerOn(results[idx]);
+        return o;
+    }
+
+    // ---- \u0627\u0644\u0623\u0648\u0627\u0645\u0631 ----
+    try {
+        if (app.documents.length === 0) return J({ error: "no_doc" });
+        doc = app.activeDocument;
+        var cmd = __cmd.cmd;
+
+        if (cmd === "ping") return J({ ok: true, doc: doc.name });
+
+        if (cmd === "swatches") {
+            var names = [], all = doc.swatches.everyItem().getElements();
+            for (var i = 0; i < all.length; i++) {
+                if (all[i].name !== "" && all[i].name !== "None") names.push(all[i].name);
+            }
+            return J({ swatches: names });
+        }
+
+        if (cmd === "selectionColor") {
+            var nm = "";
+            try { nm = app.selection[0].fillColor.name; } catch (e) {}
+            if (nm === "" || !getSwatch(nm)) return J({ error: "no_selection_color" });
+            return J({ color: nm });
+        }
+
+        var sw = getSwatch(__cmd.color);
+        if (!sw) return J({ error: "bad_color" });
+        var results = findDots(sw);
+
+        if (cmd === "search") return J(show(results, 0));
+
+        if (cmd === "act") {
+            var n = Number(__cmd.action), hint = Number(__cmd.index) || 0;
+            var idx = -1;
+            for (var j = 0; j < results.length; j++) {
+                if (keyOf(results[j]) === __cmd.key) { idx = j; break; }
+            }
+            if (results.length === 0) return J({ count: 0, done: true });
+            if (idx === -1) return J(show(results, Math.min(hint, results.length - 1), { status: "moved" }));
+
+            if (n === 5) return J(show(results, (idx + 1) % results.length));
+            if (n === 6) return J(show(results, (idx - 1 + results.length) % results.length));
+
+            var dot = results[idx];
+            app.doScript(function () { applyAction(dot, n); },
+                         ScriptLanguage.JAVASCRIPT, undefined,
+                         UndoModes.ENTIRE_SCRIPT, "\u0645\u0639\u0627\u0644\u062c\u0629 \u0627\u0644\u0646\u0642\u0637\u0629");
+            results = findDots(sw);          // \u0627\u0644\u0646\u0642\u0637\u0629 \u0627\u0644\u0645\u0639\u0627\u0644\u064e\u062c\u0629 \u0644\u0645 \u062a\u0639\u062f \u062a\u0637\u0627\u0628\u0642 \u0627\u0644\u0628\u062d\u062b
+            if (results.length === 0) return J({ count: 0, done: true });
+            var wrapped = idx >= results.length;
+            return J(show(results, wrapped ? 0 : idx, wrapped ? { status: "wrapped" } : null));
+        }
+        return J({ error: "unknown_cmd" });
+    } catch (err) {
+        return J({ error: "script", message: String(err) });
+    }
+})();
+
+'@
+
+# ASCII only: converts any non-ASCII character to \uXXXX so InDesign reads it safely
+function Asc([string]$s) {
+  [regex]::Replace($s, '[^\x00-\x7F]', [System.Text.RegularExpressions.MatchEvaluator]{
+    param($m) ('\u{0:x4}' -f [int][char]$m.Value)
+  })
+}
+
+$script:app = $null
+function Run-InDesign([string]$jsx) {
+  $err = "unknown"
+  for ($attempt = 0; $attempt -lt 2; $attempt++) {
+    try {
+      if ($null -eq $script:app) { $script:app = New-Object -ComObject InDesign.Application }
+      return [string]$script:app.DoScript($jsx, 1246973031)
+    } catch {
+      $script:app = $null
+      $err = $_.Exception.Message
+    }
+  }
+  return '{"error":"indesign","message":' + (ConvertTo-Json -Compress -InputObject (Asc $err)) + '}'
+}
+
+function Send($ctx, [int]$code, [string]$body, [string]$origin) {
+  $r = $ctx.Response
+  $r.StatusCode = $code
+  if ($origin) {
+    $r.AddHeader("Access-Control-Allow-Origin", $origin)
+    $r.AddHeader("Vary", "Origin")
+    $r.AddHeader("Access-Control-Allow-Headers", "content-type, x-token")
+    $r.AddHeader("Access-Control-Allow-Methods", "POST, OPTIONS")
+    $r.AddHeader("Access-Control-Allow-Private-Network", "true")
+  }
+  $bytes = [Text.Encoding]::UTF8.GetBytes($body)
+  $r.ContentType = "application/json; charset=utf-8"
+  $r.ContentLength64 = $bytes.Length
+  if ($bytes.Length -gt 0) { $r.OutputStream.Write($bytes, 0, $bytes.Length) }
+  $r.Close()
+}
+
+$listener = New-Object System.Net.HttpListener
+$listener.Prefixes.Add("http://localhost:$Port/")
+try { $listener.Start() } catch {
+  Write-Host "Cannot start on port $Port. Is another connector already running?"
+  Read-Host "Press Enter to close"
+  exit 1
+}
+Write-Host "InDesign connector is running on http://localhost:$Port"
+Write-Host ("Allowed site: " + ($Origins -join ", "))
+Write-Host "Keep this window open while you work. Close it to stop."
+
+while ($listener.IsListening) {
+  $ctx = $listener.GetContext()
+  try {
+    $req = $ctx.Request
+    $origin = $req.Headers["Origin"]
+    $echo = $null
+    if ($origin) {
+      if (($Origins -contains $origin) -or ($origin -eq "http://localhost:$Port")) { $echo = $origin }
+      else { Send $ctx 403 '{"error":"origin"}' $null; continue }
+    }
+    if ($req.HttpMethod -eq "OPTIONS") { Send $ctx 204 "" $echo; continue }
+    if ($req.HttpMethod -ne "POST" -or $req.Url.AbsolutePath -ne "/api") { Send $ctx 404 '{"error":"not_found"}' $echo; continue }
+    if ($req.Headers["x-token"] -ne $Token) { Send $ctx 403 '{"error":"token"}' $echo; continue }
+
+    $sr = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8)
+    $raw = $sr.ReadToEnd(); $sr.Close()
+    $in = $raw | ConvertFrom-Json
+    if ($Allowed -notcontains $in.cmd) { Send $ctx 400 '{"error":"unknown_cmd"}' $echo; continue }
+
+    # only known fields are passed on to InDesign
+    $p = @{ cmd = [string]$in.cmd }
+    if ($null -ne $in.color)  { $p.color  = [string]$in.color }
+    if ($null -ne $in.key)    { $p.key    = [string]$in.key }
+    if ($null -ne $in.index)  { $p.index  = [int]$in.index }
+    if ($null -ne $in.action) { $p.action = [int]$in.action }
+    $json = Asc (ConvertTo-Json -Compress -InputObject $p)
+
+    $file = Join-Path ([IO.Path]::GetTempPath()) ("idconn_" + [guid]::NewGuid().ToString("N") + ".jsx")
+    [IO.File]::WriteAllText($file, ("var __cmd = " + $json + ";`r`n" + $Template), [Text.Encoding]::ASCII)
+    try { $out = Run-InDesign $file } finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+
+    if (-not $out -or -not $out.TrimStart().StartsWith("{")) { $out = '{"error":"empty"}' }
+    Send $ctx 200 $out $echo
+  } catch {
+    Write-Host ("Error: " + $_.Exception.Message)
+    try { Send $ctx 500 '{"error":"server"}' $null } catch {}
+  }
+}
+
+</script>
 
 <script>
 const PASSWORD = "Aa123443223";
@@ -130,6 +408,7 @@ async function run(cmd, extra) {
   setStatus("جارٍ التنفيذ…");
   try {
     const res = await call(cmd, extra);
+    if (!LOCAL) $("connCard").open = false;
     if (res.error) {
       setStatus((MESSAGES[res.error] || "خطأ: " + res.error) + (res.message ? " (" + res.message + ")" : ""), res.error !== "no_doc");
     } else {
@@ -141,7 +420,8 @@ async function run(cmd, extra) {
       $("pairRow").hidden = false;
       setStatus("رمز الاقتران غير صحيح أو الموقع غير مسموح في config.json", true);
     } else {
-      setStatus("تعذّر الاتصال بالخادم المحلي. تأكد أنه يعمل على جهازك، وأن المتصفح سمح للموقع بالوصول إلى جهازك.", true);
+      setStatus("غير متصل ببرنامج الربط. نزّله وشغّله، أو تأكد أنه يعمل وأن المتصفح سمح للموقع بالوصول إلى جهازك.", true);
+      if (!LOCAL) { $("connCard").open = true; poll(); }
     }
     return null;
   } finally { busy = false; }
@@ -219,9 +499,48 @@ document.addEventListener("keydown", e => {
 });
 
 async function start() {
-  await run("ping");
+  const r = await run("ping");
+  if (!r) return;
   await loadSwatches();
 }
+
+function newToken() {
+  const a = new Uint8Array(16);
+  crypto.getRandomValues(a);
+  return Array.from(a, b => b.toString(16).padStart(2, "0")).join("");
+}
+
+// بعد تنزيل البرنامج: انتظر تشغيله ثم اتصل تلقائياً
+let polling = null;
+function poll() {
+  if (polling) return;
+  polling = setInterval(async () => {
+    try { await call("ping"); clearInterval(polling); polling = null; start(); }
+    catch (e) { if (e.message === "token") $("pairRow").hidden = false; }
+  }, 3000);
+}
+
+$("dl").onclick = () => {
+  if (location.protocol === "file:") {
+    return setStatus("افتح الموقع من رابطه على GitHub (وليس من ملف على جهازك) ثم نزّل البرنامج", true);
+  }
+  const head = [
+    "@echo off",
+    "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$l = Get-Content -LiteralPath '%~f0' -Encoding UTF8 | Select-Object -Skip 4; Invoke-Expression ($l -join [Environment]::NewLine)\"",
+    "exit /b",
+    ":: ---- PowerShell code below (do not edit) ----",
+  ];
+  const body = $("connector-src").textContent.replace(/^\s+/, "")
+    .replace("@@TOKEN@@", TOKEN).replace("@@ORIGIN@@", location.origin);
+  const text = head.join("\r\n") + "\r\n" + body.replace(/\r?\n/g, "\r\n").trimEnd() + "\r\n";
+  const url = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = "InDesignConnector.bat";
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  setStatus("تم التنزيل. شغّل الملف واترك نافذته مفتوحة، وسيتصل الموقع تلقائياً.");
+  poll();
+};
 $("pairBtn").onclick = () => {
   TOKEN = $("pairBox").value.trim();
   localStorage.setItem("pairToken", TOKEN);
@@ -230,12 +549,9 @@ $("pairBtn").onclick = () => {
   start();
 };
 
-if (!TOKEN) {
-  $("pairRow").hidden = false;
-  setStatus("اكتب رمز الاقتران لربط الصفحة بالخادم على جهازك", true);
-} else {
-  start();
-}
+if (!LOCAL && !TOKEN) { TOKEN = newToken(); localStorage.setItem("pairToken", TOKEN); }
+if (!LOCAL) $("connCard").hidden = false;
+start();
 </script>
 </body>
 </html>
