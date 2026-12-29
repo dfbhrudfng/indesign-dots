@@ -40,7 +40,7 @@
   .sitem .nm { flex:1; word-break:break-word; }
   .sitem button { padding:4px 10px; font-size:14px; }
   #sOut { margin:8px 0 0; padding:8px; background:var(--bg); border-radius:8px; white-space:pre-wrap; word-break:break-word; min-height:20px; font:13px/1.5 Consolas, monospace; direction:ltr; text-align:left; }
-  #sOut.err { color:var(--bad); }
+  #sOut.err, #syncStatus.err { color:var(--bad); }
   .empty { color:var(--mute); font-size:14px; }
   label.chk { display:flex; gap:6px; align-items:center; margin:8px 0 0; }
   summary { cursor:pointer; }
@@ -141,10 +141,32 @@
       <button id="sImport">استيراد</button>
     </div>
     <label class="chk"><input type="checkbox" id="sConfirm" checked> اسأل قبل التشغيل</label>
+
+    <details id="ghBox" style="margin-top:12px">
+      <summary><b>الحفظ في الموقع (GitHub)</b> <span id="ghState"></span></summary>
+      <p class="empty">يحفظ سكريبتاتك داخل مستودع موقعك في ملف <code>scripts.enc.json</code>، <b>مشفّرةً بكلمة سر الموقع</b>، فتظهر في أي جهاز تفتح منه الموقع. تحتاج رمز وصول (Token) من GitHub:</p>
+      <ol class="empty">
+        <li>في GitHub: صورتك ثم <b>Settings</b> ثم <b>Developer settings</b> ثم <b>Personal access tokens</b> ثم <b>Fine-grained tokens</b> ثم <b>Generate new token</b>.</li>
+        <li>اكتب أي اسم، واختر <b>Only select repositories</b> ثم مستودع موقعك.</li>
+        <li>من <b>Repository permissions</b> اجعل <b>Contents</b> على <b>Read and write</b>، ثم اضغط <b>Generate token</b> وانسخ الرمز.</li>
+      </ol>
+      <label for="ghOwner">اسم حسابك</label>
+      <input id="ghOwner" type="text" autocomplete="off" dir="ltr">
+      <label for="ghRepo">اسم المستودع</label>
+      <input id="ghRepo" type="text" autocomplete="off" dir="ltr">
+      <label for="ghToken">الرمز (Token)</label>
+      <input id="ghToken" type="password" autocomplete="off" dir="ltr">
+      <div class="row">
+        <button id="ghConnect" class="primary">ربط ومزامنة</button>
+        <button id="ghPull">جلب من الموقع</button>
+        <button id="ghOff">فصل</button>
+      </div>
+    </details>
+    <div id="syncStatus" class="empty"></div>
     <input type="file" id="fileJsx" accept=".jsx,.js,.txt" hidden>
     <input type="file" id="fileImport" accept=".json,application/json" hidden>
     <pre id="sOut"></pre>
-    <p class="empty">تُحفظ السكريبتات في هذا المتصفح فقط. استعمل «نسخة احتياطية» لنقلها إلى متصفح أو جهاز آخر. شغّل سكريبتات تثق بها فقط، فهي تعمل بصلاحيات InDesign كاملة.</p>
+    <p class="empty">قبل ربط GitHub تُحفظ السكريبتات في هذا المتصفح فقط. شغّل سكريبتات تثق بها فقط، فهي تعمل بصلاحيات InDesign كاملة.</p>
   </div>
 
   <footer>تطوير: مصطفى الجنابي © 2027</footer>
@@ -675,6 +697,176 @@ function sOut(text, isErr) {
 }
 function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
+// ---------------- التشفير والحفظ في GitHub ----------------
+const GH_KEY = "idweb.gh";
+let ghCfg = null;
+try { ghCfg = JSON.parse(localStorage.getItem(GH_KEY) || "null"); } catch (e) {}
+let sitePass = "";   // كلمة السر تبقى في ذاكرة الصفحة فقط ولا تُخزَّن
+
+const enc = new TextEncoder(), dec = new TextDecoder();
+const toB64 = u8 => {
+  let s = "";
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+const fromB64 = b => Uint8Array.from(atob(b.replace(/\s/g, "")), c => c.charCodeAt(0));
+
+async function deriveKey(pass, salt) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(pass), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 200000, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function encryptList(list) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(sitePass, salt);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(JSON.stringify(list))));
+  return JSON.stringify({ v: 1, salt: toB64(salt), iv: toB64(iv), data: toB64(ct) });
+}
+async function decryptList(text) {
+  const o = JSON.parse(text);
+  const key = await deriveKey(sitePass, fromB64(o.salt));
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(o.iv) }, key, fromB64(o.data));
+  const list = JSON.parse(dec.decode(pt));
+  if (!Array.isArray(list)) throw new Error("format");
+  return list;
+}
+
+const ghApi = p => "https://api.github.com/repos/" + ghCfg.owner + "/" + ghCfg.repo + p;
+const ghFile = () => ghApi("/contents/scripts.enc.json");
+const ghHeaders = () => ({ "Authorization": "Bearer " + ghCfg.token, "Accept": "application/vnd.github+json" });
+
+async function ghGet() {
+  const r = await fetch(ghFile() + "?t=" + Date.now(), { headers: ghHeaders(), cache: "no-store" });
+  if (r.status === 404) return { sha: null, list: [] };
+  if (!r.ok) throw new Error("http" + r.status);
+  const j = await r.json();
+  let text;
+  if (j.content) text = dec.decode(fromB64(j.content));
+  else if (j.download_url) text = await (await fetch(j.download_url, { cache: "no-store" })).text();
+  else throw new Error("empty");
+  return { sha: j.sha, list: await decryptList(text) };
+}
+async function ghPut(list, sha) {
+  const body = { message: "update scripts", content: toB64(enc.encode(await encryptList(list))) };
+  if (sha) body.sha = sha;
+  const r = await fetch(ghFile(), {
+    method: "PUT",
+    headers: Object.assign({ "Content-Type": "application/json" }, ghHeaders()),
+    body: JSON.stringify(body),
+  });
+  if (r.status === 409 || r.status === 422) { const e = new Error("conflict"); e.conflict = true; throw e; }
+  if (!r.ok) throw new Error("http" + r.status);
+  return (await r.json()).content.sha;
+}
+
+function friendly(e) {
+  const m = String(e && e.message || e);
+  if (e && e.name === "OperationError") return "تعذّر فك التشفير: الملف محفوظ بكلمة سر مختلفة";
+  if (m === "http401") return "رمز GitHub غير صالح أو منتهي";
+  if (m === "http403" || m === "perm") return "الرمز لا يملك صلاحية الكتابة (Contents: Read and write)";
+  if (m === "http404" || m === "repo") return "المستودع غير موجود، أو الرمز لا يخصه";
+  return m;
+}
+function setSync(text, isErr) {
+  $("syncStatus").textContent = text;
+  $("syncStatus").className = "empty" + (isErr ? " err" : "");
+}
+function showGhState() { $("ghState").textContent = ghCfg ? "— مربوط ✓" : ""; }
+
+function mergeLists(base, extra) {
+  const out = base.slice();
+  for (const s of extra) {
+    if (out.some(x => x.id === s.id || (x.name === s.name && x.code === s.code))) continue;
+    out.push(out.some(x => x.id === s.id) ? Object.assign({}, s, { id: newId() }) : s);
+  }
+  return out;
+}
+
+// يطبّق تعديلاً على القائمة: من GitHub إن كان مربوطاً (ثم يحدّث النسخة المحلية)، وإلا محلياً
+async function mutate(fn) {
+  if (!ghCfg) { const l = loadScripts(); fn(l); return saveScripts(l); }
+  setSync("جارٍ الحفظ في الموقع…");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { sha, list } = await ghGet();
+      fn(list);
+      await ghPut(list, sha);
+      saveScripts(list);
+      setSync("تم الحفظ في الموقع ✓");
+      return true;
+    } catch (e) {
+      if (e.conflict && attempt === 0) continue;
+      const l = loadScripts(); fn(l); saveScripts(l);   // لا نخسر التعديل
+      setSync("حُفظ في المتصفح فقط، وتعذّر الحفظ في الموقع: " + friendly(e), true);
+      return false;
+    }
+  }
+}
+
+async function pullScripts() {
+  if (!ghCfg) return;
+  setSync("جارٍ جلب السكريبتات من الموقع…");
+  try {
+    const { list } = await ghGet();
+    saveScripts(list);
+    renderScripts();
+    setSync("تمت المزامنة ✓ (" + list.length + " سكريبت)");
+  } catch (e) {
+    setSync("تعذّرت المزامنة: " + friendly(e), true);
+  }
+}
+
+function prefillGh() {
+  if (ghCfg) {
+    $("ghOwner").value = ghCfg.owner;
+    $("ghRepo").value = ghCfg.repo;
+    return;
+  }
+  if (location.hostname.endsWith(".github.io")) {
+    $("ghOwner").value = location.hostname.split(".")[0];
+    $("ghRepo").value = location.pathname.split("/")[1] || "";
+  }
+}
+
+$("ghConnect").onclick = async () => {
+  const cfg = { owner: $("ghOwner").value.trim(), repo: $("ghRepo").value.trim(), token: $("ghToken").value.trim() };
+  if (!cfg.owner || !cfg.repo || !cfg.token) return setSync("أكمل الحقول الثلاثة", true);
+  if (!sitePass) return setSync("أعد تحميل الصفحة وأدخل كلمة السر أولاً", true);
+  const previous = ghCfg;
+  ghCfg = cfg;
+  setSync("جارٍ الربط…");
+  try {
+    const rr = await fetch(ghApi(""), { headers: ghHeaders() });
+    if (rr.status === 401) throw new Error("http401");
+    if (!rr.ok) throw new Error("repo");
+    const info = await rr.json();
+    if (info.permissions && !info.permissions.push) throw new Error("perm");
+    const remote = await ghGet();
+    const merged = mergeLists(remote.list, loadScripts());
+    if (!remote.sha || merged.length !== remote.list.length) await ghPut(merged, remote.sha);
+    saveScripts(merged);
+    localStorage.setItem(GH_KEY, JSON.stringify(cfg));
+    $("ghToken").value = "";
+    $("ghBox").open = false;
+    showGhState();
+    renderScripts();
+    setSync("تم الربط ✓ (" + merged.length + " سكريبت)");
+  } catch (e) {
+    ghCfg = previous;
+    setSync("تعذّر الربط: " + friendly(e), true);
+  }
+};
+$("ghPull").onclick = () => ghCfg ? pullScripts() : setSync("اربط GitHub أولاً", true);
+$("ghOff").onclick = () => {
+  ghCfg = null;
+  localStorage.removeItem(GH_KEY);
+  showGhState();
+  setSync("تم الفصل. تبقى نسخة السكريبتات في هذا المتصفح، وما في GitHub لا يُحذف.");
+};
+prefillGh();
+showGhState();
+
 function renderScripts() {
   const box = $("scriptList");
   box.textContent = "";
@@ -715,10 +907,10 @@ function editScript(id) {
   sOut("جارٍ تعديل: " + s.name);
   if ($("sName").scrollIntoView) $("sName").scrollIntoView({ block: "center" });
 }
-function deleteScript(id) {
+async function deleteScript(id) {
   const s = loadScripts().find(x => x.id === id);
   if (!s || !confirm("حذف «" + s.name + "»؟")) return;
-  saveScripts(loadScripts().filter(x => x.id !== id));
+  await mutate(l => { const i = l.findIndex(x => x.id === id); if (i >= 0) l.splice(i, 1); });
   if (editingId === id) clearEditor();
   renderScripts();
 }
@@ -729,16 +921,20 @@ function clearEditor() {
   sOut("");
 }
 
-function saveCurrent() {
+async function saveCurrent() {
   const code = $("sCode").value;
   if (!code.trim()) return sOut("اكتب الكود أولاً", true);
-  const list = loadScripts();
-  const name = $("sName").value.trim() || "سكريبت " + (list.length + 1);
-  const i = list.findIndex(x => x.id === editingId);
-  if (i >= 0) list[i] = Object.assign(list[i], { name, code });
-  else { editingId = newId(); list.push({ id: editingId, name, code }); }
+  const name = $("sName").value.trim() || "سكريبت " + (loadScripts().length + 1);
+  const id = editingId || newId();
+  editingId = id;
   $("sName").value = name;
-  if (saveScripts(list)) { renderScripts(); sOut("تم حفظ «" + name + "»"); }
+  const ok = await mutate(l => {
+    const i = l.findIndex(x => x.id === id);
+    if (i >= 0) l[i] = Object.assign(l[i], { name, code });
+    else l.push({ id, name, code });
+  });
+  renderScripts();
+  sOut(ok ? "تم حفظ «" + name + "»" : "حُفظ «" + name + "» في المتصفح فقط", !ok);
 }
 
 async function runCode(code, name) {
@@ -793,15 +989,19 @@ $("fileImport").onchange = async e => {
   try {
     const incoming = JSON.parse(await readFile(f));
     if (!Array.isArray(incoming)) throw new Error("bad");
-    const list = loadScripts();
+    const valid = incoming.filter(s => s && typeof s.name === "string" && typeof s.code === "string")
+                          .map(s => ({ id: newId(), name: s.name, code: s.code }));
     let added = 0;
-    for (const s of incoming) {
-      if (!s || typeof s.name !== "string" || typeof s.code !== "string") continue;
-      if (list.some(x => x.name === s.name && x.code === s.code)) continue;
-      list.push({ id: newId(), name: s.name, code: s.code });
-      added++;
-    }
-    if (saveScripts(list)) { renderScripts(); sOut("تم استيراد " + added + " سكريبت"); }
+    await mutate(l => {
+      added = 0;
+      for (const s of valid) {
+        if (l.some(x => x.name === s.name && x.code === s.code)) continue;
+        l.push(s);
+        added++;
+      }
+    });
+    renderScripts();
+    sOut("تم استيراد " + added + " سكريبت");
   } catch (err) {
     sOut("ملف النسخة الاحتياطية غير صالح", true);
   }
@@ -814,6 +1014,7 @@ function openSite() {
   $("lock").hidden = true;
   $("app").hidden = false;
   boot();
+  pullScripts();
 }
 async function tryUnlock() {
   const msg = $("lockMsg");
@@ -821,7 +1022,8 @@ async function tryUnlock() {
   try {
     const hash = await sha($("lockPass").value);
     if (hash === PASS_HASH) {
-      sessionStorage.setItem("unlockHash", hash);
+      sitePass = $("lockPass").value;
+      $("lockPass").value = "";
       return openSite();
     }
     msg.textContent = "كلمة السر غير صحيحة";
@@ -832,8 +1034,7 @@ async function tryUnlock() {
 }
 $("lockBtn").onclick = tryUnlock;
 $("lockPass").addEventListener("keydown", e => { if (e.key === "Enter") tryUnlock(); });
-if (sessionStorage.getItem("unlockHash") === PASS_HASH) openSite();
-else $("lockPass").focus();
+$("lockPass").focus();
 </script>
 </body>
 </html>
