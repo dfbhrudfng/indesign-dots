@@ -85,9 +85,9 @@ kbd{font:12px monospace;background:var(--soft);border-radius:4px;padding:2px 6px
 
 <section id="tab-conn" hidden><div class="grid"><div class="card"><h2>الأجهزة</h2><div id="compList"></div></div><div>
   <details class="card" id="connCard" open><summary><b>سكريبت الربط</b></summary>
-    <ol><li>نزّل السكريبت وضعه في مجلد Scripts Panel في InDesign.</li><li>شغّله من لوحة Scripts بالنقر المزدوج.</li><li>وافق على التشغيل التلقائي إن أردت ألا تعيد ذلك.</li></ol>
-    <p class="empty">لإيقافه شغّله ثانية واختر «لا». الملف يحوي رمزك السري فلا ترسله لأحد.</p>
-    <p id="tokenNote" class="empty" hidden><b>تغيّر رمز الاقتران:</b> نزّل السكريبت مرة أخرى.</p>
+    <ol><li>نزّل السكريبت وضعه في مجلد Scripts Panel في InDesign.</li><li>شغّله من لوحة Scripts بالنقر المزدوج، ووافق على التشغيل التلقائي إن أردت.</li><li>عند أول اتصال يسألك InDesign: هل تسمح لهذا الموقع؟ تأكد من العنوان ثم وافق.</li></ol>
+    <p class="empty">لإيقافه شغّله ثانية واختر «لا».</p>
+    <p id="tokenNote" class="empty" hidden><b>تغيّر رمز الاقتران:</b> سيطلب InDesign موافقتك مرة أخرى.</p>
     <div class="row"><button id="dl" class="primary">تنزيل سكريبت الربط</button></div></details>
   <div class="card" id="pairRow" hidden><label for="pairBox">رمز اقتران يدوي</label><input id="pairBox" type="password"><div class="row"><button id="pairBtn">اقتران</button></div></div>
 </div></div></section>
@@ -124,261 +124,202 @@ kbd{font:12px monospace;background:var(--soft);border-radius:4px;padding:2px 6px
 
 <script type="text/plain" id="connector-src">
 #targetengine "dotsBridge"
-(function () {
-    var PORT = 3940, TOKEN = "@@TOKEN@@", ORIGIN = "@@ORIGIN@@";
-    function S(s) {
-        s = String(s); var r = '"';
-        for (var i = 0; i < s.length; i++) {
-            var c = s.charAt(i), n = s.charCodeAt(i);
-            if (c === '"') r += '\\"';
-            else if (c === "\\") r += "\\\\";
-            else if (n < 32 || n > 126) r += "\\u" + ("0000" + n.toString(16)).slice(-4);
-            else r += c;
-        }
-        return r + '"';
-    }
-    function runDots(__cmd) {
-        return (function () {
-    var doc = null;
-
-    // ---- \u062a\u062d\u0648\u064a\u0644 \u0627\u0644\u0646\u062a\u064a\u062c\u0629 \u0625\u0644\u0649 JSON (ExtendScript \u0644\u0627 \u064a\u0645\u0644\u0643 JSON) ----
-    function S(s) {
-        s = String(s);
-        var r = '"';
-        for (var i = 0; i < s.length; i++) {
-            var c = s.charAt(i), n = s.charCodeAt(i);
-            if (c === '"') r += '\\"';
-            else if (c === "\\") r += "\\\\";
-            else if (n < 32 || n > 126) r += "\\u" + ("0000" + n.toString(16)).slice(-4);
-            else r += c;
-        }
-        return r + '"';
-    }
-    function J(v) {
-        if (v === null || v === undefined) return "null";
-        var t = typeof v;
-        if (t === "number" || t === "boolean") return String(v);
-        if (t === "string") return S(v);
-        var i, a = [];
-        if (v instanceof Array) {
-            for (i = 0; i < v.length; i++) a.push(J(v[i]));
-            return "[" + a.join(",") + "]";
-        }
-        for (var k in v) if (v.hasOwnProperty(k)) a.push(S(k) + ":" + J(v[k]));
-        return "{" + a.join(",") + "}";
-    }
-
-    // ---- \u0627\u0644\u0628\u062d\u062b ----
-    function getSwatch(name) {
-        var s = doc.swatches.itemByName(name);
-        return s.isValid ? s : null;
-    }
-    function findDots(swatch) {
-        app.findGrepPreferences = NothingEnum.nothing;
-        app.changeGrepPreferences = NothingEnum.nothing;
-        app.findChangeGrepOptions.includeFootnotes = true;
-        app.findChangeGrepOptions.includeHiddenLayers = false;
-        app.findChangeGrepOptions.includeLockedLayersForFind = false;
-        app.findChangeGrepOptions.includeLockedStoriesForFind = false;
-        app.findChangeGrepOptions.includeMasterPages = false;
-        app.findGrepPreferences.findWhat = "\\.";
-        app.findGrepPreferences.fillColor = swatch;
-        var r = doc.findGrep();
-        app.findGrepPreferences = NothingEnum.nothing;
-        return r;
-    }
-    function keyOf(dot) { return dot.parent.toSpecifier() + ":" + dot.index; }
-
-    // ---- \u0627\u0644\u0625\u062c\u0631\u0627\u0621\u0627\u062a ----
-    function blackSwatch() {
-        var b = doc.swatches.itemByName("Black");
-        if (b.isValid) return b;
-        return doc.colors.add({ name: "Black", model: ColorModel.PROCESS,
-                                space: ColorSpace.CMYK, colorValue: [0, 0, 0, 100] });
-    }
-    function addParagraph(dot) {
-        var c = dot.parent;
-        var pos = dot.index + 1;
-        var total = c.characters.length;
-        if (pos < total && /^[ \u00A0\u2009\u200A]$/.test(String(c.characters[pos].contents))) pos++;
-        if (pos < total && String(c.characters[pos].contents) === "\r") return;
-        c.insertionPoints[pos].contents = "\r";
-    }
-    function applyAction(dot, n) {
-        if (n === 1) dot.contents = "";
-        else if (n === 2) dot.contents = "\u060C";
-        else if (n === 3) dot.contents = "\u061B";
-        else if (n === 4) { dot.fillColor = blackSwatch(); addParagraph(dot); }
-        else if (n === 7) dot.fillColor = blackSwatch();
-    }
-
-    // ---- \u0627\u0644\u0639\u0631\u0636: \u062a\u062d\u062f\u064a\u062f \u0627\u0644\u0646\u0642\u0637\u0629 \u0648\u062a\u0648\u0633\u064a\u0637\u0647\u0627 \u062f\u0648\u0646 \u062a\u063a\u064a\u064a\u0631 \u0627\u0644\u062a\u0643\u0628\u064a\u0631 ----
-    function centerOn(dot) {
-        try {
-            app.select(dot);
-            var lw = app.activeWindow;
-            if (!(lw instanceof LayoutWindow)) return;
-            var frames = dot.parentTextFrames;
-            if (frames.length === 0) return;
-            var page = frames[0].parentPage;
-            if (page !== null) lw.activePage = page;
-            app.select(dot);
-            var z = lw.zoomPercentage;
-            lw.zoomPercentage = (z < 3999) ? z + 1 : z - 1;
-            lw.zoomPercentage = z;
-        } catch (e) {}
-    }
-    function info(dot, idx, total) {
-        var c = dot.parent, before = "", after = "";
-        var a = Math.max(0, dot.index - 40);
-        var b = Math.min(c.characters.length - 1, dot.index + 40);
-        try { if (dot.index > a) before = c.characters.itemByRange(a, dot.index - 1).texts[0].contents; } catch (e1) {}
-        try { if (b > dot.index) after = c.characters.itemByRange(dot.index + 1, b).texts[0].contents; } catch (e2) {}
-        return { count: total, index: idx, key: keyOf(dot), before: before, after: after };
-    }
-    function show(results, idx, extra) {
-        if (results.length === 0) return { count: 0 };
-        var o = info(results[idx], idx, results.length);
-        if (extra) for (var k in extra) o[k] = extra[k];
-        centerOn(results[idx]);
-        return o;
-    }
-
-    // ---- \u0627\u0644\u0623\u0648\u0627\u0645\u0631 ----
-    try {
-        if (app.documents.length === 0) return J({ error: "no_doc" });
-        doc = app.activeDocument;
-        var cmd = __cmd.cmd;
-
-        if (cmd === "ping") return J({ ok: true, doc: doc.name });
-
-        if (cmd === "swatches") {
-            var names = [], all = doc.swatches.everyItem().getElements();
-            for (var i = 0; i < all.length; i++) {
-                if (all[i].name !== "" && all[i].name !== "None") names.push(all[i].name);
-            }
-            return J({ swatches: names });
-        }
-
-        if (cmd === "selectionColor") {
-            var nm = "";
-            try { nm = app.selection[0].fillColor.name; } catch (e) {}
-            if (nm === "" || !getSwatch(nm)) return J({ error: "no_selection_color" });
-            return J({ color: nm });
-        }
-
-        var sw = getSwatch(__cmd.color);
-        if (!sw) return J({ error: "bad_color" });
-        var results = findDots(sw);
-
-        if (cmd === "search") return J(show(results, 0));
-
-        if (cmd === "act") {
-            var n = Number(__cmd.action), hint = Number(__cmd.index) || 0;
-            var idx = -1;
-            for (var j = 0; j < results.length; j++) {
-                if (keyOf(results[j]) === __cmd.key) { idx = j; break; }
-            }
-            if (results.length === 0) return J({ count: 0, done: true });
-            if (idx === -1) return J(show(results, Math.min(hint, results.length - 1), { status: "moved" }));
-
-            if (n === 5) return J(show(results, (idx + 1) % results.length));
-            if (n === 6) return J(show(results, (idx - 1 + results.length) % results.length));
-
-            var dot = results[idx];
-            app.doScript(function () { applyAction(dot, n); },
-                         ScriptLanguage.JAVASCRIPT, undefined,
-                         UndoModes.ENTIRE_SCRIPT, "\u0645\u0639\u0627\u0644\u062c\u0629 \u0627\u0644\u0646\u0642\u0637\u0629");
-            results = findDots(sw);          // \u0627\u0644\u0646\u0642\u0637\u0629 \u0627\u0644\u0645\u0639\u0627\u0644\u064e\u062c\u0629 \u0644\u0645 \u062a\u0639\u062f \u062a\u0637\u0627\u0628\u0642 \u0627\u0644\u0628\u062d\u062b
-            if (results.length === 0) return J({ count: 0, done: true });
-            var wrapped = idx >= results.length;
-            return J(show(results, wrapped ? 0 : idx, wrapped ? { status: "wrapped" } : null));
-        }
-        return J({ error: "unknown_cmd" });
-    } catch (err) {
-        return J({ error: "script", message: String(err) });
-    }
-})();
-
-    }
-    function stop() {
-        var b = $.global.dotsBridge;
-        if (b) { try { b.task.remove(); } catch (e) {} try { b.server.close(); } catch (e2) {} }
-        $.global.dotsBridge = null;
-    }
-    function reply(c, status, body, origin) {
-        var h = "HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " + body.length + "\r\n";
-        if (origin) h += "Access-Control-Allow-Origin: " + origin + "\r\nVary: Origin\r\n" +
-            "Access-Control-Allow-Headers: content-type, x-token\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\n" +
-            "Access-Control-Allow-Private-Network: true\r\n";
-        c.write(h + "\r\n" + body);
-    }
-    function serve(c) {
-        c.timeout = 2;
-        var first = String(c.readln()), head = {}, line, i, n = 0;
-        if (!first) return;
-        while (n++ < 60) {
-            line = String(c.readln()).replace(/\r$/, "");
-            if (line === "") break;
-            i = line.indexOf(":");
-            if (i > 0) head[line.substr(0, i).toLowerCase()] = line.substr(i + 1).replace(/^\s+|\s+$/g, "");
-        }
-        var origin = head.origin;
-        if (origin && origin !== ORIGIN) return reply(c, "403 Forbidden", '{"error":"origin"}');
-        if (first.indexOf("OPTIONS") === 0) return reply(c, "204 No Content", "", origin);
-        if (head["x-token"] !== TOKEN) return reply(c, "403 Forbidden", '{"error":"token"}', origin);
-        var len = Number(head["content-length"]), body = "", part;
-        if (!(len > 0 && len < 400000)) return reply(c, "400 Bad Request", '{"error":"length"}', origin);
-        // the body may arrive after the headers: wait for all of it (and drop a leftover line break)
-        var deadline = new Date().getTime() + 5000;
-        while (body.length < len && new Date().getTime() < deadline) {
-            part = c.read(len - body.length);
-            if (part) body = (body + part).replace(/^[\r\n]+/, "");
-            else $.sleep(15);
-        }
-        if (body.length < len) return reply(c, "200 OK", '{"error":"incomplete","message":' + S("received " + body.length + " of " + len) + '}', origin);
-        var out;
-        try {
-            var cmd = eval("(" + body + ")");   // only after the token check
-            if (cmd.cmd === "ping") {
-                out = '{"ok":true,"indesign":true,"computer":' + S($.getenv("COMPUTERNAME") || $.getenv("HOSTNAME") || "InDesign") + '}';
-            } else if (cmd.cmd === "runScript") {
-                var r = app.doScript(String(cmd.code), ScriptLanguage.JAVASCRIPT, undefined, UndoModes.ENTIRE_SCRIPT, String(cmd.name || "Site script"));
-                out = '{"ok":true,"result":' + S(r === undefined || r === null ? "" : r) + '}';
-            } else out = runDots(cmd);
-        } catch (e) {
-            out = '{"error":"script","message":' + S(e.message + (e.line ? " (line " + e.line + ")" : "")) + '}';
-        }
-        reply(c, "200 OK", out, origin);
-    }
-
-    var self = null;
-    try { self = app.activeScript; } catch (e) {}
-    var auto = self !== null && /startup scripts/i.test(decodeURI(self.fsName));
-    if ($.global.dotsBridge && !auto) {
-        if (!confirm("\u0627\u0644\u0631\u0628\u0637 \u064A\u0639\u0645\u0644. \u0646\u0639\u0645: \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0631\u0628\u0637\u060C \u0644\u0627: \u0625\u064A\u0642\u0627\u0641\u0647")) { stop(); return; }
-    }
-    stop();
-    var server = new Socket();
-    if (!server.listen(PORT, "BINARY")) { alert("Cannot open port " + PORT); return; }
-    var old = app.idleTasks.itemByName("dotsBridge");
-    if (old.isValid) old.remove();
-    var task = app.idleTasks.add({ name: "dotsBridge", sleep: 150 });
-    task.addEventListener(IdleEvent.ON_IDLE, function () {
-        var c = server.poll();
-        if (!c) return;
-        try { serve(c); } catch (e) {} finally { c.close(); }
-    });
-    $.global.dotsBridge = { server: server, task: task };
-    if (auto || !self) return;
-    if (confirm("\u062A\u0645 \u0627\u0644\u0631\u0628\u0637. \u0647\u0644 \u062A\u0631\u064A\u062F \u062A\u0634\u063A\u064A\u0644\u0647 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0645\u0639 InDesign\u061F")) {
-        var dir = new Folder(app.filePath + "/Scripts/startup scripts");
-        if (!dir.exists) dir.create();
-        if (!self.copy(dir.fsName + "/InDesignBridge.jsx"))
-            alert("\u0627\u0646\u0633\u062E \u0627\u0644\u0645\u0644\u0641 \u064A\u062F\u0648\u064A\u0627\u064B \u0625\u0644\u0649:\n" + dir.fsName);
-    }
-})();
-
+eval([
+"@JSXBIN@ES@2.0@MyBbyBn0ABJ2UBnAENyBnAMBbyBnAHMDbyBn0AEJEnASzBjTBEEjzGiTjUjSjJjOj",
+"HCfRBVBfEffnffJyEnASzBjSDAneBhCftaFbGn0ACbyGn0ACJGnASzBjDECEXzGjDjIjBjSiBjUFfVB",
+"fERBVzBjJGfBffnftJyGnASzBjOHDEXzKjDjIjBjSiDjPjEjFiBjUIfVBfERBVGfBffnftOHJHnASDA",
+"CzBhLJnnneCichCntfACzDhdhdhdKVEfCnneBhCOIJInASDACJnnneCicicntfACKVEfCnneBicOJJJ",
+"nASDACJnCJnEXzFjTjMjJjDjFLfCJnEXzIjUjPiTjUjSjJjOjHMfVHfDRBFdQffeEhQhQhQhQnRBFdy",
+"EffeCicjVnnnntfAUzCjcjcNCzBhcOVHfDnndhACzBhePVHfDnndjennJKnASDACJnVEfCnnntfAVGf",
+"BAXzGjMjFjOjHjUjIQfVBfEByBOZMnACJVDfAnneBhCAFG4B0AiAB40BhAD40BiAH4D0AiAE4C0AiAB",
+"EAzBiTRANMObyBn0ABZPnAENyBnAMPbyBnALMTbyBn0AEJUnASBEEjCfRBVBfEffnffJVnASDAneBhC",
+"ftaWbXn0ACbyXn0ACJXnASECEXFfVBfERBVGfBffnftJyXnASHDEXIfVBfERBVGfBffnftOYJYnASDA",
+"CJnnneCichCntfACKVEfCnneBhCOZJZnASDACJnnneCicicntfACKVEfCnneBicOgaJganASDACJnCJ",
+"nEXLfCJnEXMfVHfDRBFdQffeEhQhQhQhQnRBFdyEffeCicjVnnnntfAUNCOVHfDnndhACPVHfDnndje",
+"nnJgbnASDACJnVEfCnnntfAVGfBAXQfVBfEByBOZgdnACJVDfAnneBhCAFG4B0AiAB40BhAD40BiAH4",
+"D0AiAE4C0AiABEARAgeMgfbyBn0AIOhAZhAnAFeEjOjVjMjMAUNCKVzBjWSfEnnbCKVSfEjzJjVjOjE",
+"jFjGjJjOjFjETfnnnnnJhBnASzBjUUAizGjUjZjQjFjPjGVVSfEnftOhCZhCnAEjCfRBVSfEffAUNCK",
+"VUfAnneGjOjVjNjCjFjSCKVUfAnneHjCjPjPjMjFjBjOnnnOhDZhDnAEjRfRBVSfEffACKVUfAnneGj",
+"TjUjSjJjOjHnJhEnASzBjBWCAnnftOhFbhGn0ACahGJhGnAEXzEjQjVjTjIXfVWfCRBEjzBiKYfRBQz",
+"AZfVSfEVGfBffffAVGfBAXQfVSfEByBOZhHnACJCJnEXzEjKjPjJjOgafVWfCRBFeBhMffeBibnnneB",
+"idACzKjJjOjTjUjBjOjDjFjPjGgbVSfEjzFiBjSjSjBjZgcfnnnLyhJOhJJhJnAEXXfVWfCRBCJCJEj",
+"RfRBVzBjLgdfDffnneBhaEjYfRBQZfVSfEVgdfDffnnffAEXzOjIjBjTiPjXjOiQjSjPjQjFjSjUjZg",
+"efVSfERBVgdfDffnAVgdfDVSfEyBZfZhKnACJCJnEXgafVWfCRBFeBhMffeBjbnnneBjdAFG4B0AiAg",
+"d4D0AiAU40BiAW4C0AiAS40BhABEAYAhLMhObyBn0ACJhPnASBAEXzKjJjUjFjNiCjZiOjBjNjFgffX",
+"zIjTjXjBjUjDjIjFjThAfjzDjEjPjDhBfRBVzEjOjBjNjFhCfBffnftZhQnAdXzHjJjTiWjBjMjJjEh",
+"DfVBfAVBfAFbAChC40BhAB40BiABBAzJjHjFjUiTjXjBjUjDjIhEAhRMhSbyBn0AMJhTnABXzTjGjJj",
+"OjEiHjSjFjQiQjSjFjGjFjSjFjOjDjFjThFfjzDjBjQjQhGfXzHjOjPjUjIjJjOjHhHfjzLiOjPjUjI",
+"jJjOjHiFjOjVjNhIfnfJhUnABXzVjDjIjBjOjHjFiHjSjFjQiQjSjFjGjFjSjFjOjDjFjThJfjhGfXh",
+"HfjhIfnfJhVnABXzQjJjOjDjMjVjEjFiGjPjPjUjOjPjUjFjThKfXzVjGjJjOjEiDjIjBjOjHjFiHjS",
+"jFjQiPjQjUjJjPjOjThLfjhGfnctfJhWnABXzTjJjOjDjMjVjEjFiIjJjEjEjFjOiMjBjZjFjSjThMf",
+"XhLfjhGfncffJhXnABXzgajJjOjDjMjVjEjFiMjPjDjLjFjEiMjBjZjFjSjTiGjPjSiGjJjOjEhNfXh",
+"LfjhGfncffJhYnABXzgbjJjOjDjMjVjEjFiMjPjDjLjFjEiTjUjPjSjJjFjTiGjPjSiGjJjOjEhOfXh",
+"LfjhGfncffJhZnABXzSjJjOjDjMjVjEjFiNjBjTjUjFjSiQjBjHjFjThPfXhLfjhGfncffJhanABXzI",
+"jGjJjOjEiXjIjBjUhQfXhFfjhGfneCichOfJhbnABXzJjGjJjMjMiDjPjMjPjShRfXhFfjhGfVzGjTj",
+"XjBjUjDjIhSfBnfJhcnASDAEXzIjGjJjOjEiHjSjFjQhTfjhBfnfnftJhdnABXhFfjhGfXhHfjhIfnf",
+"ZhenAVDf0AChS40BhAD40BiABBAzIjGjJjOjEiEjPjUjThUAhfMiAbyBn0ABZiAnACJCJEXzLjUjPiT",
+"jQjFjDjJjGjJjFjShVfXzGjQjBjSjFjOjUhWfVzDjEjPjUhXfAnfnneBhaXzFjJjOjEjFjYhYfVhXfA",
+"nnABhX40BhAB0AzFjLjFjZiPjGhZAiAMiDbyBn0ADJiEnASzBjChaAEXgffXhAfjhBfRBFeFiCjMjBj",
+"DjLffnftOiFZiFnAVhaf0AXhDfVhafAnZiGnAEXzDjBjEjEhbfXzGjDjPjMjPjSjThcfjhBfRBWzGiP",
+"jCjKjFjDjUhdEhCFeFiCjMjBjDjLzFjNjPjEjFjMheXzHiQiSiPiDiFiTiThffjzKiDjPjMjPjSiNjP",
+"jEjFjMiAfzFjTjQjBjDjFiBXzEiDiNiZiLiCfjzKiDjPjMjPjSiTjQjBjDjFiDfzKjDjPjMjPjSiWjB",
+"jMjVjFiEAREFdAFdAFdAFdjEfffABha40BiAABAzLjCjMjBjDjLiTjXjBjUjDjIiFAiIMiJbyBn0AGJ",
+"iKnASEAXhWfVhXfDnftJiLnASzDjQjPjTiGBCJXhYfVhXfDnndBnftJiMnASzFjUjPjUjBjMiHCXQfX",
+"zKjDjIjBjSjBjDjUjFjSjTiIfVEfAnftOiNJiNnATiGBBtAUzChGhGiJCOViGfBViHfCnnEXzEjUjFj",
+"TjUiKfYXieibhAicjVhQhQiBhQicjVhShQhQhZicjVhShQhQiBidhEARBEjCfRBXzIjDjPjOjUjFjOj",
+"UjTiLfQZfXiIfVEfAViGfBffffnnnOiOZiOnAnAUiJCOViGfBViHfCnnCKEjCfRBXiLfQZfXiIfVEfA",
+"ViGfBffnneBNnnnJiPnABXiLfQZfXzPjJjOjTjFjSjUjJjPjOiQjPjJjOjUjTiMfVEfAViGfBneBNfA",
+"EiG4B0AiAhX40BhAE40BiAiH4C0AiABDAzMjBjEjEiQjBjSjBjHjSjBjQjIiNAiQMiRbyBn0ABOiSJi",
+"SnABXiLfVhXfAneAfACKVHfBnndBOiTJiTnABXiLfVhXfAneB2MGfACKVHfBnndCOiUJiUnABXiLfVh",
+"XfAneB2gbGfACKVHfBnndDOiVbyiVn0ACJiVnABXhRfVhXfAEjiFfnfnfJyiVnAEjiNfRBVhXfAffAC",
+"KVHfBnndEOiWJiWnABXhRfVhXfAEjiFfnfnfACKVHfBnndHnAChX40BhAH4B0AhAC0AzLjBjQjQjMjZ",
+"iBjDjUjJjPjOiOAiXMiabyBn0ABgibbyBn0ALJicnAEXzGjTjFjMjFjDjUiPfjhGfRBVhXfEffJidnA",
+"SzCjMjXiQAXzMjBjDjUjJjWjFiXjJjOjEjPjXiRfjhGfnftOieZienAnAhzBhBiSCgbViQfAjzMiMjB",
+"jZjPjVjUiXjJjOjEjPjXiTfnnnJifnASzGjGjSjBjNjFjTiUBXzQjQjBjSjFjOjUiUjFjYjUiGjSjBj",
+"NjFjTiVfVhXfEnftOjAZjAnAnACKXQfViUfBnndAnJjBnASzEjQjBjHjFiWCXzKjQjBjSjFjOjUiQjB",
+"jHjFiXfXzBhQiYfViUfBnftOjCJjCnABXzKjBjDjUjJjWjFiQjBjHjFiZfViQfAViWfCnfACzDhBhdh",
+"diaViWfCnnbnJjDnAEXiPfjhGfRBVhXfEffJjEnASzBjaibDXzOjajPjPjNiQjFjSjDjFjOjUjBjHjF",
+"icfViQfAnftJjFnABXicfViQfAdCOVibfDnnd2kfPCJVibfDnndBCzBhNidVibfDnndBnfJjGnABXic",
+"fViQfAVibfDnfABnzBjFiennAFiQ40BiAiW4C0AiAiU4B0AiAib4D0AiAhX40BhABEAzIjDjFjOjUjF",
+"jSiPjOifAjIMjJbyBn0AGbyjKn0ADJjKnASEAXhWfVhXfFnftJyjKnASzGjCjFjGjPjSjFjABneAftJ",
+"yjKnASzFjBjGjUjFjSjBCneAftJjLnASWDEXzDjNjBjYjCfjzEiNjBjUjIjDfRCFdACidXhYfVhXfFn",
+"ndhIffnftJjMnAShaEEXzDjNjJjOjEfjjDfRCCidXQfXiIfVEfAnndBCJXhYfVhXfFnndhIffnftgyj",
+"NbyBn0ABOjNJjNnASjABXiLfXiYfXzFjUjFjYjUjTjFfEXzLjJjUjFjNiCjZiSjBjOjHjFjGfXiIfVE",
+"fARCVWfDCidXhYfVhXfFnndBffnffACPXhYfVhXfFVWfDnnnABnzCjFhRjHnngyjObyBn0ABOjOJjOn",
+"ASjBCXiLfXiYfXjFfEXjGfXiIfVEfARCCJXhYfVhXfFnndBVhafEffnffACPVhafEXhYfVhXfFnnnAB",
+"nzCjFhSjInnZjPnAWhdFzFjDjPjVjOjUjJViHfHhYVzDjJjEjYjKfGzDjLjFjZjLEjhZfRBVhXfFffj",
+"AVjAfBjBVjBfCAIjA4B0AiAjB4C0AiAhX40BhAW4D0AiAha4E0AiAjK4B0AhAE40BiAiH4C0AhADFAz",
+"EjJjOjGjPjMAjQMjRbyBn0AFOjSZjSnAWhdBjJFd0ACKXQfVzHjSjFjTjVjMjUjTjNfCnndAnJjTnAS",
+"zBjPjOAEjjMfRDQZfVjNfCVjKfDVjKfDXQfVjNfCffnftOjULyjUJjUnABQZfVjOfAVgdfBQZfVzFjF",
+"jYjUjSjBjPfEVgdfBnfAVgdfBVjPfEyBZfAVjPfEnJjVnAEjiffRBQZfVjNfCVjKfDffZjWnAVjOf0A",
+"Fgd4B0AiAjP4C0AhAjO40BiAjN40BhAjK4B0AhADCAzEjTjIjPjXjQAjXCJQnAShBAnbftgjabyBn0A",
+"MOjbZjbnAEjYfRBWhdBzFjFjSjSjPjSjRFeGjOjPifjEjPjDffACKXQfXzJjEjPjDjVjNjFjOjUjTjS",
+"fjhGfnndAnJjcnAShBAXzOjBjDjUjJjWjFiEjPjDjVjNjFjOjUjTfjhGfnffJjdnASzDjDjNjEjUBXj",
+"UfjzFififjDjNjEjVfnftOjfZjfnAEjYfRBWhdCzCjPjLjWFcthBXhCfVhBfAffACKVjUfBnneEjQjJ",
+"jOjHnOkBbkCn0ADbykCn0ACJkCnASzFjOjBjNjFjTjXCAnnftJykCnASzDjBjMjMjYDEXzLjHjFjUiF",
+"jMjFjNjFjOjUjTjZfEXzJjFjWjFjSjZiJjUjFjNjafXhAfVhBfAnfnfnftakDbykEn0ABOkEJkEnAEX",
+"XfVjXfCRBXhCfQZfVjYfDVGfEffAUiJCiaXhCfQZfVjYfDVGfEnneACiaXhCfQZfVjYfDVGfEnneEiO",
+"jPjOjFnnnAVGfEAXQfVjYfDByBOZkGnAEjYfRBWhdBhAVjXfCffACKVjUfBnneIjTjXjBjUjDjIjFjT",
+"nOkJbkKn0AEJkKnASzCjOjNjbFneAftgykLbyBn0ABJkLnASjbFXhCfXhRfXiYfXzJjTjFjMjFjDjUj",
+"JjPjOjcfjhGfnffABniennOkMZkMnAEjYfRBWhdBjRFeSjOjPifjTjFjMjFjDjUjJjPjOifjDjPjMjP",
+"jSffAUNCKVjbfFnneAhiSEjhEfRBVjbfFffnnnZkNnAEjYfRBWhdBzFjDjPjMjPjSjdVjbfFffACKVj",
+"UfBnneOjTjFjMjFjDjUjJjPjOiDjPjMjPjSnJkQnASzCjTjXjeGEjhEfRBXjdfjjVfffnftOkRZkRnA",
+"EjYfRBWhdBjRFeJjCjBjEifjDjPjMjPjSffAhiSVjefGnJkSnASjNHEjhUfRBVjefGffnftOkUZkUnA",
+"EjYfRBEjjQfRCVjNfHFdAffffACKVjUfBnneGjTjFjBjSjDjInOkWbkXn0ANbykXn0ACJkXnASHIEjz",
+"GiOjVjNjCjFjSjffRBXzGjBjDjUjJjPjOkAfjjVfffnftJykXnASzEjIjJjOjUkBJUNEjjffRBXhYfj",
+"jVfffnndAnftJkYnASjKKndyBftakZbykan0ABOkabykan0ACJkanASjKKVzBjKkCfLnffDykanAZtA",
+"CKEjhZfRBQZfVjNfHVkCfLffXjLfjjVfnnnAVkCfLAXQfVjNfHByBOOkcZkcnAEjYfRBWhdCjJFdAzE",
+"jEjPjOjFkDFctffACKXQfVjNfHnndAnOkdZkdnAEjYfRBEjjQfRDVjNfHEXjEfjjDfRCVkBfJCidXQf",
+"VjNfHnndBffWhdBzGjTjUjBjUjVjTkEFeFjNjPjWjFjEffffACKVjKfKnndyBnOkfZkfnAEjYfRBEjj",
+"QfRCVjNfHCzBhFkFCJVjKfKnndBXQfVjNfHnnffffACKVHfInndFnOlAZlAnAEjYfRBEjjQfRCVjNfH",
+"CkFCJCidVjKfKnndBXQfVjNfHnnXQfVjNfHnnffffACKVHfInndGnJlCnAShXMQZfVjNfHVjKfKnftJ",
+"lDnAEjiOfRCVhXfMVHfIffJlEnASjNHEjhUfRBVjefGffnffOlFZlFnAEjYfRBWhdCjJFdAkDFctffA",
+"CKXQfVjNfHnndAnJlGnASzHjXjSjBjQjQjFjEkGNCzChehdkHVjKfKXQfVjNfHnnnftZlHnAEjYfRBE",
+"jjQfRDVjNfHdVkGfNFdAVjKfKdVkGfNWhdBkEFeHjXjSjBjQjQjFjEFbffffACKVjUfBnneDjBjDjUn",
+"ZlJnAEjYfRBWhdBjRFeLjVjOjLjOjPjXjOifjDjNjEffABnzDjFjSjSkInbyBn0ABZlLnAEjYfRBWhd",
+"CjRFeGjTjDjSjJjQjUzHjNjFjTjTjBjHjFkJEjCfRBjkIfffffAOG4E0AiAkC4L0AiAjX4C0AiAjU4B",
+"0AiAjY4D0AiAhX4M0AiAjb4F0AiAje4G0AiAkB4J0AiAkG4N0AiAjN4H0AiAjK4K0AiAH4I0AiAhB40",
+"BiAAOAZClNnfABjV40BhAB0AzHjSjVjOiEjPjUjTkKAlPMlQbyBn0ADJlRnAShaAXzKjEjPjUjTiCjS",
+"jJjEjHjFkLfXzGjHjMjPjCjBjMkMfjzBhEkNfnftOlSbylSn0ACgylSbyBn0ABJlSnAEXzGjSjFjNjP",
+"jWjFkOfXzEjUjBjTjLkPfVhafAnfABnienngylSbyBn0ABJylSnAEXzFjDjMjPjTjFkQfXzGjTjFjSj",
+"WjFjSkRfVhafAnfABnjInnAVhafAnJlTnABXkLfXkMfjkNfnbfABha40BiAABAzEjTjUjPjQkSAlUMl",
+"VbyBn0ADJlWnASzBjIkTACJCJCJCJnVkEfCeJiIiUiUiQhPhRhOhRhAnnneiFNKiDjPjOjUjFjOjUhN",
+"iUjZjQjFhahAjBjQjQjMjJjDjBjUjJjPjOhPjKjTjPjONKiDjPjOjOjFjDjUjJjPjOhahAjDjMjPjTj",
+"FNKiDjPjOjUjFjOjUhNiMjFjOjHjUjIhahAXQfVzEjCjPjEjZkUfDnnnneCNKnftOlXJlXnASkTACJn",
+"CJCJCJCJnVzGjPjSjJjHjJjOkVfEegdiBjDjDjFjTjThNiDjPjOjUjSjPjMhNiBjMjMjPjXhNiPjSjJ",
+"jHjJjOhahAnnneQNKiWjBjSjZhahAiPjSjJjHjJjONKnnejCiBjDjDjFjTjThNiDjPjOjUjSjPjMhNi",
+"BjMjMjPjXhNiIjFjBjEjFjSjThahAjDjPjOjUjFjOjUhNjUjZjQjFhMhAjYhNjUjPjLjFjONKiBjDjD",
+"jFjTjThNiDjPjOjUjSjPjMhNiBjMjMjPjXhNiNjFjUjIjPjEjThahAiQiPiTiUhMhAiPiQiUiJiPiOi",
+"TNKnnehMiBjDjDjFjTjThNiDjPjOjUjSjPjMhNiBjMjMjPjXhNiQjSjJjWjBjUjFhNiOjFjUjXjPjSj",
+"LhahAjUjSjVjFNKnnntfAVkVfEnJlanAEXzFjXjSjJjUjFkWfVEfBRBCJCJVkTfAnneCNKVkUfDnnff",
+"AFkT40BiAkE4B0AhAkU4C0AhAkV4D0AhAE40BhAEBAzFjSjFjQjMjZkXAlbMldbyBn0ABglebyBn0AG",
+"JlfnASzBjGkYAEjzEiGjJjMjFkZfRBCJXzHjEjFjTjLjUjPjQkafjzGiGjPjMjEjFjSkbfnneXhPiJj",
+"OiEjFjTjJjHjOiCjSjJjEjHjFifjMjPjHhOjUjYjUftnftOmAJmAnAEXkOfVkYfAnfAUiJXzGjFjYjJ",
+"jTjUjTkcfVkYfACPXQfVkYfAnnd4lAkGBAnnnJmBnABXzIjFjOjDjPjEjJjOjHkdfVkYfAneFiViUiG",
+"hNhYfJymBnAEXzEjPjQjFjOkefVkYfARBFeBjBffJymBnAEXzHjXjSjJjUjFjMjOkffVkYfARBCJCJC",
+"JCJEXzGjTjVjCjTjUjSlAfEXzMjUjPiUjJjNjFiTjUjSjJjOjHlBfEjzEiEjBjUjFlCfntnfRCFdAFd",
+"IffnneChAjWjzHiWiFiSiTiJiPiOlDfnnnneBhAVzBjNlEfBnnffJymBnAEXkQfVkYfAnfABniennAC",
+"lE40BhAkY40BiABBAzDjMjPjHlFAmDMmEbyBn0AHbymFn0ACJmFnASjLACJCJVkVfCnneBjcVzFjUjP",
+"jLjFjOlGfDnnnftJymFnASjYBneAftOmGbymGn0ACJmGnASjYBEXzEjSjFjBjElHfjzFiUiSiViTiUl",
+"IfnfnffJymGnAEXkQfjlIfnfAUiJXkcfjlIfEXkefjlIfRBFeBjSffnnnOmHZmHnAFctACkHEXzHjJj",
+"OjEjFjYiPjGlJfCJnVjYfBeBKnRBCJCJnVjLfAeBKnnneBKffnndAnOmIZmInAFcfAUNUNUNQZfjzGj",
+"EjFjOjJjFjElKfVjLfAhiSEXiKfYhDiejIjUjUjQjThaichPichPibjBhNjahQhNhZichNidhLichOj",
+"HjJjUjIjVjCichOjJjPhEBjJRBVkVfCffnnhiSVlGfDnnCOXQfVlGfDnndQnnnOmJbymJn0ACJmJnAB",
+"QZfjlKfVjLfAnctfZymJnAFcfAhiSEjzHjDjPjOjGjJjSjNlLfRBCJnVkVfCehI2hHG2iEG2hTG2iFG",
+"2hHG2hNGhA2iEG2iHG2hQG2hHGhA2hHG2iEG2iFG2iIG2iCG2hZGhA2hIG2hHG2iEG2hKG2hNG2iDG2",
+"iFGhA2iBG2iKGhAiJjOiEjFjTjJjHjO2gfGKnffnOmKbymKn0ACJmKnAEXkWfjlIfRBCJCJVjYfBVjL",
+"fAnnnneBKffJymKnAEXkQfjlIfnfAEXkefjlIfRBFeBjXffnZmLnAFctAElG4B0AhAjY4B0AiAjL40B",
+"iAkV40BhACCAzHjUjSjVjTjUjFjElMAmMMmObyBn0ASJmPnABXkdfVEfPneGiCiJiOiBiSiZfJmQnAB",
+"XzHjUjJjNjFjPjVjUlNfVEfPndCfbymRn0ADJmRnASzDjSjBjXlOAneAftJymRnASzDjFjOjElPCndy",
+"BftJymRnASzIjEjFjBjEjMjJjOjFlQDCJEXzHjHjFjUiUjJjNjFlRfEjlCfntnfnnd2kITnftlmSbmT",
+"n0ACJmTnASzEjQjBjSjUlSBEXlHfVEfPRBFdBffnffOmUbymUn0ACJmUnASlOACJnVlSfBnnntfJymU",
+"nASlPCEXzGjTjFjBjSjDjIlTfVlOfARBYKicjShficjOicjShficjOAffnffAVlSfBbymVn0ACOmVZm",
+"VnAnAUiJhiSXQfVlOfAhiSXzJjDjPjOjOjFjDjUjFjElUfVEfPnnnJymVnAEXzFjTjMjFjFjQlVfjkN",
+"fRBFdKffAUiJUiJCOVlPfCnndACOXQfVlOfAnnd2kAhennCOEXlRfEjlCfntnfVlQfDnnnnOmXbymXn",
+"0ACOmXJmXnAEjlFfRBCJnXQfVlOfAeUjJjOjDjPjNjQjMjFjUjFhAjIjFjBjEjFjSjThahAnffAXQfV",
+"lOfAnZymXnAnACOVlPfCnndAnbymYn0ADJmYnASzFjMjJjOjFjTlWEEXzFjTjQjMjJjUlXfEXlAfVlO",
+"fARCFdAVlPfCffRBYFicjShficjOAffnftJymYnASzFjGjJjSjTjUlYFXiYfVlWfEnftJymYnASzEjI",
+"jFjBjElZGWhdAnftamZbman0ACJmanASGHEXlJfQZfVlWfEVgdfIRBFeBhaffnffOmbJmbnABQZfVlZ",
+"fGEXzLjUjPiMjPjXjFjSiDjBjTjFlafEXlAfQZfVlWfEVgdfIRCFdAVGfHffnfEXzHjSjFjQjMjBjDj",
+"FlbfEXlAfQZfVlWfEVgdfIRBCJVGfHnndBffRCYJieicjThLjcicjThLhEBjHFeAffnfACPVGfHnndA",
+"nAVgdfIBXQfVlWfEByBOJmdnASkVJXkVfVlZfGnftOmeZmenAEjkXfREVEfPFeOhShQhUhAiOjPhAiD",
+"jPjOjUjFjOjUFeAVkVfJffACKEXlJfVlYfFRBFeHiPiQiUiJiPiOiTffnndAnbymfn0ACJmfnASzDjM",
+"jFjOlcKEjjffRBXzOjDjPjOjUjFjOjUhNjMjFjOjHjUjIldfVlZfGffnftJymfnASkULneAftOnAbyn",
+"An0ACJnAnAEjlFfRBCJCJCJnVlYfFeMjCjBjEhAjMjFjOjHjUjIhahAnnneDhAhPhAXldfVlZfGnnff",
+"ZynAnAEjkXfREVEfPFePhUhQhQhAiCjBjEhAiSjFjRjVjFjTjUFeSjbhCjFjSjSjPjShChahCjMjFjO",
+"jHjUjIhCjdVkVfJffAhiSUiJCPVlcfKnndACOVlcfKnnd4kAgaGAnnnJnBnASlQDCJEXlRfEjlCfntn",
+"fnnd2iAgfnfflnCbnDn0ACJnDnASlSBEXlHfVEfPRBCidVlcfKXQfVkUfLnnffnffOnEJnEnASkULEX",
+"lbfCJVkUfLVlSfBnnRCYIieibicjSicjOidhLAFeAffnffAVlSfBJnFnAEXlVfjkNfRBFdKffAUiJCO",
+"XQfVkUfLVlcfKnnCOEXlRfEjlCfntnfVlQfDnnnnJnHnAEjlFfRBCJCJCJCJCJCJVlYfFnneIhAjchA",
+"jOjFjFjEhAVlcfKnnnneFhAjHjPjUhAXQfVkUfLnnnneDhAjchAEXlAfVkUfLRCFdAFdiQffnnffOnI",
+"ZnInAEjkXfREVEfPFeGhShQhQhAiPiLCJCJnEjRfRBCJCJCJnXQfVkUfLeJjSjFjDjFjJjWjFjEhAnn",
+"neEhAjPjGhAVlcfKnnffehAjbhCjFjSjSjPjShChahCjJjOjDjPjNjQjMjFjUjFhChMhCjNjFjTjTjB",
+"jHjFhChannneBjdVkVfJffACOXQfVkUfLVlcfKnnnOnJZnJnAEjkXfREVEfPFeNhUhQhThAiGjPjSjC",
+"jJjEjEjFjOFeRjbhCjFjSjSjPjShChahCjUjPjLjFjOhCjdVkVfJffAhiSEjlMfRCVkVfJXzHjYhNjU",
+"jPjLjFjOlefVlZfGffngnLbyBn0ACJnMnASjUNEjzEjFjWjBjMlffRBCJCJnVkUfLeBhInnneBhJffn",
+"ftOnNbynOn0ABJnOnASzDjPjVjUmAMCJCJnEjRfRBUNUNEXzGjHjFjUjFjOjWmBfjkNfRBFeMiDiPiN",
+"iQiViUiFiSiOiBiNiFffEXmBfjkNfRBFeIiIiPiTiUiOiBiNiFffnnnneIiJjOiEjFjTjJjHjOffehG",
+"jbhCjPjLhChajUjSjVjFhMhCjJjOjEjFjTjJjHjOhChajUjSjVjFhMhCjDjPjNjQjVjUjFjShChannn",
+"eBjdnffACKXjUfVjUfNnneEjQjJjOjHOnPbnQn0ACJnQnASDOEXzIjEjPiTjDjSjJjQjUmCfjhGfRFE",
+"jCfRBXzEjDjPjEjFmDfVjUfNffXzKiKiBiWiBiTiDiSiJiQiUmEfjzOiTjDjSjJjQjUiMjBjOjHjVjB",
+"jHjFmFfjTfXzNiFiOiUiJiSiFifiTiDiSiJiQiUmGfjzJiVjOjEjPiNjPjEjFjTmHfEjCfRBUNXhCfV",
+"jUfNnneLiTjJjUjFhAjTjDjSjJjQjUffffnftJnRnASmAMCJCJnEjRfRBdUNCKVDfOjTfnnCKVDfOnn",
+"bnnFeAVDfOffeUjbhCjPjLhChajUjSjVjFhMhCjSjFjTjVjMjUhChannneBjdnffACKXjUfVjUfNnne",
+"JjSjVjOiTjDjSjJjQjUJnSnASmAMEjkKfRBVjUfNffnffABnienbyBn0ACJnUnAEjlFfRBCJCJCJnXk",
+"JfjiefeGiFiSiSiPiShAnnneGhAjMjJjOjFhAXzEjMjJjOjFmIfjiefnnffJnVnASmAyBCJCJnEjRfR",
+"BCJXkJfjiefdXmIfjiefCJCJnXmIfjiefeHhAhIjMjJjOjFhAnnneBhJFeAnnffegcjbhCjFjSjSjPj",
+"ShChahCjTjDjSjJjQjUhChMhCjNjFjTjTjBjHjFhChannneBjdnffJnXnAEjkXfREVEfPFeGhShQhQh",
+"AiPiLVmAfMVkVfJffAQG4H0AiAgd4I0AiAlO40BiAlS4B0AiAlQ4D0AiAlY4F0AiAlP4C0AiAmA4M0A",
+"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",
+"2UBnf0DZByB"
+].join("\r\n"));
 </script>
 
 <script>
@@ -552,8 +493,7 @@ $("dl").onclick = () => {
   if (location.protocol === "file:") {
     return setStatus("افتح الموقع من رابطه على GitHub (وليس من ملف على جهازك) ثم نزّل البرنامج", true);
   }
-  const text = $("connector-src").textContent.replace(/^\s+/, "")
-    .replace("@@TOKEN@@", TOKEN).replace("@@ORIGIN@@", location.origin);
+  const text = $("connector-src").textContent.replace(/^\s+/, "").replace(/\r?\n/g, "\r\n");
   const url = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" }));
   const a = document.createElement("a");
   a.href = url; a.download = "InDesignBridge.jsx";
