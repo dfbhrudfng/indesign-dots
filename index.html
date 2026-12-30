@@ -597,7 +597,7 @@ function renderComputers() {
   if (!list.length) {
     const p = document.createElement("p");
     p.className = "empty";
-    p.textContent = "لم يتصل أي جهاز بعد.";
+    p.textContent = "لا توجد أجهزة بعد. تظهر هنا بعد ربط GitHub من المتصفح الذي اتصل بالأجهزة.";
     box.append(p);
     return;
   }
@@ -730,8 +730,25 @@ async function mutate(fn) {
   }
 }
 
+// متصفح غير مربوط: يقرأ الملف المشفّر المنشور مع الموقع (قراءة فقط، دون Token)
+async function pullPublic() {
+  try {
+    const r = await fetch("scripts.enc.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) return setSync("لا يوجد ملف محفوظ في الموقع بعد. اربط GitHub مرة واحدة من متصفحك الأساسي.");
+    const d = await decryptData(await r.text());
+    const local = loadScripts().filter(s => !s.fromSite);
+    saveScripts(mergeLists(d.scripts.map(s => Object.assign({}, s, { fromSite: true })), local));
+    setComputers(mergeComputers(d.computers, getComputers()));
+    renderScripts();
+    renderComputers();
+    setSync("عُرض المحفوظ في الموقع (قراءة فقط). لحفظ التعديلات من هذا المتصفح اربط GitHub.");
+  } catch (e) {
+    setSync("تعذّرت قراءة المحفوظ في الموقع: " + friendly(e), true);
+  }
+}
+
 async function pullScripts() {
-  if (!ghCfg) return;
+  if (!ghCfg) return pullPublic();
   setSync("جارٍ جلب السكريبتات من الموقع…");
   try {
     const remote = await ghGet();
@@ -861,7 +878,7 @@ async function saveCurrent() {
   $("sName").value = name;
   const ok = await mutate(l => {
     const i = l.findIndex(x => x.id === id);
-    if (i >= 0) l[i] = Object.assign(l[i], { name, code });
+    if (i >= 0) l[i] = Object.assign(l[i], { name, code, fromSite: false });
     else l.push({ id, name, code });
   });
   renderScripts();
