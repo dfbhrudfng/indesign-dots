@@ -89,6 +89,16 @@ kbd{font:12px monospace;background:var(--soft);border-radius:4px;padding:2px 6px
     <p class="empty">لإيقافه شغّله ثانية واختر «لا».</p>
     <p id="tokenNote" class="empty" hidden><b>تغيّر رمز الاقتران:</b> سيطلب InDesign موافقتك مرة أخرى.</p>
     <div class="row"><button id="dl" class="primary">تنزيل سكريبت الربط</button></div></details>
+  <div class="card"><h2>التحكم عن بُعد (Tailscale)</h2>
+    <label for="remoteUrl">عنوان حاسوب InDesign، واتركه فارغاً على الحاسوب نفسه</label>
+    <input id="remoteUrl" type="text" dir="ltr" placeholder="https://pc-name.tailxxxx.ts.net">
+    <div class="row"><button id="remoteSave">حفظ العنوان</button></div></div>
+  <div class="card"><h2>صندوق البريد (تشغيل السكريبتات من أي مكان)</h2>
+    <label class="chk"><input type="checkbox" id="mailOn"> أرسل السكريبتات عبر صندوق البريد من هذا المتصفح</label>
+    <label for="mOwner">اسم حسابك في GitHub</label><input id="mOwner" type="text" dir="ltr">
+    <label for="mRepo">المستودع الخاص (Private)</label><input id="mRepo" type="text" dir="ltr" placeholder="indesign-mail">
+    <label for="mToken">رمز هذا المستودع</label><input id="mToken" type="password" dir="ltr">
+    <div class="row"><button id="mSave" class="primary">حفظ</button><button id="mDl">تنزيل سكريبت البريد</button></div></div>
   <div class="card" id="pairRow" hidden><label for="pairBox">رمز اقتران يدوي</label><input id="pairBox" type="password"><div class="row"><button id="pairBtn">اقتران</button></div></div>
 </div></div></section>
 
@@ -121,6 +131,83 @@ kbd{font:12px monospace;background:var(--soft);border-radius:4px;padding:2px 6px
 </section>
 <footer>تطوير: مصطفى الجنابي © 2027</footer>
 </main>
+
+<script type="text/plain" id="mail-src">
+#targetengine "dotsMail"
+(function () {
+    var CFG = new File(Folder.userData + "/indesign_mail.txt"), LAST = new File(Folder.userData + "/indesign_mail_last.txt");
+    function read(f) { var s = ""; if (f.exists && f.open("r")) { s = f.read(); f.close(); } return s; }
+    function write(f, s) { if (f.open("w")) { f.write(s); f.close(); } }
+    function log(m) { try { var f = new File(Folder.desktop + "/InDesignMail_log.txt"); f.encoding = "UTF-8"; f.open("a"); f.writeln(new Date().toTimeString().substr(0, 8) + " " + m); f.close(); } catch (e) {} }
+    function stop() { var t = app.idleTasks.itemByName("dotsMail"); if (t.isValid) t.remove(); $.global.dotsMail = false; }
+    if ($.global.dotsMail && !confirm("\u0635\u0646\u062F\u0648\u0642 \u0627\u0644\u0628\u0631\u064A\u062F \u064A\u0639\u0645\u0644. \u0646\u0639\u0645: \u0625\u0639\u0627\u062F\u0629 \u062A\u0634\u063A\u064A\u0644\u0647\u060C \u0644\u0627: \u0625\u064A\u0642\u0627\u0641\u0647")) { stop(); return; }
+    stop();
+    var cfg = read(CFG).split("\n");
+    if (cfg.length < 3) {
+        cfg = [prompt("GitHub user name", ""), prompt("PRIVATE mail repository name", "indesign-mail"), prompt("Token for that repository only", "")];
+        if (!cfg[0] || !cfg[1] || !cfg[2]) return;
+    }
+    function q(s) { return '"' + String(s).replace(/"/g, '""') + '"'; }
+    function http(method, path, accept, body) {
+        var v = 'Set h = CreateObject("MSXML2.ServerXMLHTTP.6.0")\n' +
+            "h.setTimeouts 3000, 3000, 5000, 5000\n" +
+            "h.open " + q(method) + ", " + q("https://api.github.com/repos/" + cfg[0] + "/" + cfg[1] + path) + ", False\n" +
+            'h.setRequestHeader "Authorization", ' + q("Bearer " + cfg[2]) + "\n" +
+            'h.setRequestHeader "Accept", ' + q(accept) + "\n" +
+            'h.setRequestHeader "User-Agent", "InDesignMail"\n' +
+            "h.send " + q(body || "") + "\n" +
+            'returnValue = CStr(h.status) & "|" & h.responseText';
+        var r = String(app.doScript(v, ScriptLanguage.VISUAL_BASIC)), i = r.indexOf("|");
+        return { status: Number(r.substr(0, i)), text: r.substr(i + 1) };
+    }
+    function S(s) {
+        s = String(s); var r = '"';
+        for (var i = 0; i < s.length; i++) {
+            var c = s.charAt(i), n = s.charCodeAt(i);
+            if (c === '"') r += '\\"'; else if (c === "\\") r += "\\\\";
+            else if (n < 32 || n > 126) r += "\\u" + ("0000" + n.toString(16)).slice(-4); else r += c;
+        }
+        return r + '"';
+    }
+    function b64(s) {   // ASCII input only
+        var a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", o = "";
+        for (var i = 0; i < s.length; i += 3) {
+            var n = (s.charCodeAt(i) << 16) | ((s.charCodeAt(i + 1) || 0) << 8) | (s.charCodeAt(i + 2) || 0);
+            o += a.charAt((n >> 18) & 63) + a.charAt((n >> 12) & 63) +
+                 (i + 1 < s.length ? a.charAt((n >> 6) & 63) : "=") + (i + 2 < s.length ? a.charAt(n & 63) : "=");
+        }
+        return o;
+    }
+    function check() {
+        var g = http("GET", "/contents/cmd.json", "application/vnd.github.raw+json");
+        if (g.status === 404) return;
+        if (g.status !== 200) { log("read failed " + g.status); return; }
+        var cmd = eval("(" + g.text + ")");           // private repository, written by your site
+        if (!cmd.id || cmd.id === read(LAST) || new Date().getTime() - cmd.ts > 600000) return;
+        write(LAST, cmd.id);                          // claim first: never run twice
+        var out;
+        try {
+            var r = app.doScript(String(cmd.code), ScriptLanguage.JAVASCRIPT, undefined, UndoModes.ENTIRE_SCRIPT, "Remote script");
+            out = '{"id":' + S(cmd.id) + ',"ok":true,"result":' + S(String(r === undefined || r === null ? "" : r).substr(0, 5000)) + '}';
+        } catch (e) {
+            out = '{"id":' + S(cmd.id) + ',"error":"script","message":' + S(e.message + " (line " + e.line + ")") + '}';
+        }
+        var old = http("GET", "/contents/result.json", "application/vnd.github+json");
+        var m = /"sha"\s*:\s*"([0-9a-f]+)"/.exec(old.text);
+        var put = http("PUT", "/contents/result.json", "application/vnd.github+json",
+            '{"message":"result","content":"' + b64(out) + '"' + (old.status === 200 && m ? ',"sha":"' + m[1] + '"' : "") + "}");
+        log("ran " + cmd.id + ", reply " + put.status);
+    }
+    var test;
+    try { test = http("GET", "", "application/vnd.github+json"); } catch (e) { alert("Connection failed: " + e.message); return; }
+    if (test.status !== 200) { alert("GitHub error " + test.status + ". Check the name, repository and token."); CFG.remove(); return; }
+    write(CFG, cfg.join("\n"));
+    var task = app.idleTasks.add({ name: "dotsMail", sleep: 8000 });
+    task.addEventListener(IdleEvent.ON_IDLE, function () { try { check(); } catch (e) { log("ERROR " + e.message + " line " + e.line); } });
+    $.global.dotsMail = true;
+    alert("\u062A\u0645 \u062A\u0634\u063A\u064A\u0644 \u0635\u0646\u062F\u0648\u0642 \u0627\u0644\u0628\u0631\u064A\u062F");
+})();
+</script>
 
 <script type="text/plain" id="connector-src">
 #targetengine "dotsBridge"
@@ -332,7 +419,7 @@ async function sha(text) {
 let unlocked = false;
 const INJECTED = "__TOKEN__";   // يحقنه الخادم المحلي؛ على GitHub يبقى كما هو فيُطلب رمز الاقتران
 const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname) && location.port === "3939";
-const BASE = LOCAL ? "" : "http://127.0.0.1:3940";
+const BASE = LOCAL ? "" : (localStorage.getItem("idweb.remote") || "http://127.0.0.1:3940");
 let TOKEN = INJECTED.startsWith("__") ? (localStorage.getItem("pairToken") || "") : INJECTED;
 const $ = id => document.getElementById(id);
 const state = { key: null, index: 0 };
@@ -353,6 +440,7 @@ function setStatus(text, isErr) {
 }
 
 async function call(cmd, extra) {
+  if (cmd === "runScript" && mailCfg() && mailCfg().on) return mailRun(extra);
   const r = await fetch(BASE + "/api", {
     method: "POST",
     headers: { "content-type": "application/json", "x-token": TOKEN },
@@ -467,6 +555,7 @@ document.addEventListener("keydown", e => {
 });
 
 async function start() {
+  if (mailCfg() && mailCfg().on) return setStatus("وضع صندوق البريد: شغّل السكريبتات من قسم السكريبتات");
   const r = await run("ping");
   if (!r) return;
   if (r.indesign === false) return setStatus(MESSAGES.no_indesign);
@@ -511,7 +600,7 @@ $("pairBtn").onclick = () => {
 };
 
 function boot() {
-  if (!LOCAL && !TOKEN) { TOKEN = newToken(); localStorage.setItem("pairToken", TOKEN); }
+  if (!LOCAL && TOKEN) localStorage.setItem("pairToken", TOKEN);
   if (!LOCAL) $("connCard").hidden = false;
   start();
 }
@@ -739,6 +828,7 @@ async function pullPublic() {
     const local = loadScripts().filter(s => !s.fromSite);
     saveScripts(mergeLists(d.scripts.map(s => Object.assign({}, s, { fromSite: true })), local));
     setComputers(mergeComputers(d.computers, getComputers()));
+    if (!LOCAL && d.token) { TOKEN = d.token; localStorage.setItem("pairToken", TOKEN); }
     renderScripts();
     renderComputers();
     setSync("عُرض المحفوظ في الموقع (قراءة فقط). لحفظ التعديلات من هذا المتصفح اربط GitHub.");
@@ -963,14 +1053,70 @@ for (const b of document.querySelectorAll("nav button")) b.onclick = () => showT
 $("status").onclick = () => showTab("conn");
 $("sFilter").oninput = renderScripts;
 $("lockNow").onclick = () => location.reload();
+$("remoteUrl").value = localStorage.getItem("idweb.remote") || "";
+$("remoteSave").onclick = () => {
+  const v = $("remoteUrl").value.trim().replace(/\/+$/, "");
+  if (v && !/^https:\/\/[a-z0-9.\-]+\.ts\.net$/i.test(v)) return setStatus("العنوان يجب أن يكون مثل https://pc.tail1234.ts.net", true);
+  if (v) localStorage.setItem("idweb.remote", v); else localStorage.removeItem("idweb.remote");
+  location.reload();
+};
+
+// ---------------- صندوق البريد ----------------
+const MAIL_KEY = "idweb.mail";
+function mailCfg() { try { return JSON.parse(localStorage.getItem(MAIL_KEY)); } catch (e) { return null; } }
+const mailApi = (c, p) => "https://api.github.com/repos/" + c.owner + "/" + c.repo + p;
+const mailHead = (c, accept) => ({ Authorization: "Bearer " + c.token, Accept: accept || "application/vnd.github+json" });
+
+async function mailRun(x) {
+  const c = mailCfg(), id = newId();
+  const json = JSON.stringify({ id, ts: Date.now(), name: x.name, code: x.code })
+    .replace(/[\u007f-\uffff]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+  const url = mailApi(c, "/contents/cmd.json");
+  const old = await fetch(url + "?t=" + Date.now(), { headers: mailHead(c), cache: "no-store" });
+  const body = { message: "command", content: btoa(json) };
+  if (old.ok) body.sha = (await old.json()).sha;
+  const put = await fetch(url, { method: "PUT", headers: mailHead(c), body: JSON.stringify(body) });
+  if (!put.ok) return { error: "script", message: "GitHub " + put.status };
+  $("sOut").textContent = "أُرسل الأمر، بانتظار InDesign…";
+  for (let i = 0; i < 30; i++) {
+    await new Promise(r => setTimeout(r, 3000));
+    const r = await fetch(mailApi(c, "/contents/result.json") + "?t=" + Date.now(),
+      { headers: mailHead(c, "application/vnd.github.raw+json"), cache: "no-store" });
+    if (!r.ok) continue;
+    const res = JSON.parse(await r.text());
+    if (res.id === id) return res;
+  }
+  return { error: "script", message: "لم يصل رد. تأكد أن InDesign مفتوح وسكريبت البريد يعمل (قد يُنفَّذ خلال 10 دقائق من الإرسال)" };
+}
+
+{
+  const c = mailCfg() || {};
+  $("mOwner").value = c.owner || (location.hostname.endsWith(".github.io") ? location.hostname.split(".")[0] : "");
+  $("mRepo").value = c.repo || "";
+  $("mailOn").checked = !!c.on;
+}
+$("mSave").onclick = async () => {
+  const c = { owner: $("mOwner").value.trim(), repo: $("mRepo").value.trim(),
+              token: $("mToken").value.trim() || (mailCfg() || {}).token, on: $("mailOn").checked };
+  if (!c.owner || !c.repo || !c.token) return setStatus("أكمل حقول صندوق البريد", true);
+  try {
+    const r = await fetch(mailApi(c, ""), { headers: mailHead(c) });
+    if (!r.ok) return setStatus("تعذّر الوصول إلى المستودع (" + r.status + ")", true);
+    if (!(await r.json()).private) return setStatus("المستودع عام. اجعله Private قبل استعماله", true);
+  } catch (e) { return setStatus("لا يوجد اتصال بـ GitHub", true); }
+  localStorage.setItem(MAIL_KEY, JSON.stringify(c));
+  $("mToken").value = "";
+  setStatus(c.on ? "صندوق البريد مفعّل" : "حُفظ، وصندوق البريد غير مفعّل");
+};
+$("mDl").onclick = () => download("InDesignMail.jsx", $("mail-src").textContent.replace(/^\s+/, "").replace(/\r?\n/g, "\r\n"), "application/octet-stream");
 
 // ---- قفل الموقع ----
 function openSite() {
   unlocked = true;
   $("lock").hidden = true;
   $("app").hidden = false;
-  boot();
-  pullScripts();
+  if (!TOKEN) { TOKEN = newToken(); }
+  pullScripts().finally(boot);
 }
 async function tryUnlock() {
   const msg = $("lockMsg");
