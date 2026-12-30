@@ -5,50 +5,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>معالجة النقاط الملونة - InDesign</title>
 <style>
-  :root { --bg:#f6f5f1; --card:#fff; --ink:#1d1d1b; --mute:#6b6a63; --line:#dcdad2; --acc:#1f6f5c; --bad:#b3261e; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#17181a; --card:#212225; --ink:#ececea; --mute:#9a9a94; --line:#34363a; --acc:#4cc2a1; --bad:#ff8a80; }
-  }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 "Segoe UI", Tahoma, sans-serif; }
-  main { max-width:520px; margin:24px auto; padding:0 16px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:12px; }
-  h1 { font-size:20px; margin:0 0 4px; }
-  #status { font-size:13px; color:var(--mute); }
-  #status.err { color:var(--bad); }
-  label { display:block; font-size:13px; color:var(--mute); margin-bottom:4px; }
-  select, input, button { font:inherit; color:inherit; }
-  select, input[type=password], input[type=text] { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); }
-  button { padding:8px 12px; border:1px solid var(--line); border-radius:8px; background:var(--card); cursor:pointer; }
-  button:hover { border-color:var(--acc); }
-  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
-  .row { display:flex; gap:8px; margin-top:8px; }
-  .row > * { flex:1; }
-  #remainBox { text-align:center; }
-  #remaining { font-size:44px; font-weight:700; line-height:1.1; color:var(--acc); }
-  #settings .actions { display:grid; gap:8px; margin-top:12px; }
-  #settings .actions button { text-align:start; }
-  kbd { font:12px monospace; background:var(--bg); border:1px solid var(--line); border-radius:4px; padding:1px 6px; margin-inline-end:6px; }
-  #context { margin:8px 0 0; padding:10px; background:var(--bg); border-radius:8px; min-height:48px; word-break:break-word; }
-  #context b { background:var(--acc); color:#fff; border-radius:3px; padding:0 5px; }
-  #counter { font-weight:600; }
-  footer { text-align:center; color:var(--mute); font-size:12px; margin-top:16px; }
-  textarea { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg);
-             font:13px/1.5 Consolas, monospace; resize:vertical; direction:ltr; text-align:left; }
-  input[type=text] { margin-bottom:8px; }
-  .sitem { display:flex; align-items:center; gap:6px; padding:8px 0; border-bottom:1px solid var(--line); }
-  .sitem .nm { flex:1; word-break:break-word; }
-  .sitem button { padding:4px 10px; font-size:14px; }
-  #sOut { margin:8px 0 0; padding:8px; background:var(--bg); border-radius:8px; white-space:pre-wrap; word-break:break-word; min-height:20px; font:13px/1.5 Consolas, monospace; direction:ltr; text-align:left; }
-  #sOut.err, #syncStatus.err { color:var(--bad); }
-  .empty { color:var(--mute); font-size:14px; }
-  label.chk { display:flex; gap:6px; align-items:center; margin:8px 0 0; }
-  summary { cursor:pointer; }
-  details ol { padding-inline-start:20px; margin:8px 0; }
-  #lock { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px; }
-  .lockcard { width:100%; max-width:360px; }
-  #lockMsg { margin-top:8px; font-size:13px; color:var(--bad); min-height:20px; }
-  [hidden] { display:none !important; }
+:root{--bg:#f3f4f2;--card:#fff;--ink:#1b1d1c;--mute:#676c69;--line:#dfe2df;--acc:#146b57;--soft:#e7f2ee;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#141617;--card:#1e2122;--ink:#eceeec;--mute:#9aa09d;--line:#303435;--acc:#45bd9d;--soft:#18312b;--bad:#ff8a80;color-scheme:dark}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Segoe UI",Tahoma,sans-serif}
+#lock{min-height:100vh;display:grid;place-items:center;padding:16px}.lockcard{width:100%;max-width:360px}#lockMsg{color:var(--bad);min-height:22px}
+header{position:sticky;top:0;z-index:2;background:var(--card);border-bottom:1px solid var(--line)}
+.bar,main>section,footer{max-width:1040px;margin:auto;padding:10px 16px}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.bar h1{font-size:17px;margin:0;flex:1}
+#status{font-size:13px;padding:3px 12px;border-radius:99px;background:var(--soft);cursor:pointer}#status.err{color:var(--bad)}
+nav{display:flex;gap:4px;width:100%;overflow-x:auto}nav button{border:0;background:none;border-bottom:3px solid transparent;border-radius:0;white-space:nowrap}nav button.on{border-color:var(--acc);color:var(--acc);font-weight:700}
+.grid{display:grid;gap:14px;grid-template-columns:320px 1fr;align-items:start}@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+h2{font-size:15px;margin:0 0 10px}label{display:block;font-size:13px;color:var(--mute);margin:8px 0 3px}label.chk{display:flex;gap:8px}
+input,select,textarea,button{font:inherit;color:inherit}
+select,input[type=text],input[type=password],input[type=search],textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+textarea{font:13px/1.6 Consolas,monospace;direction:ltr;text-align:left;resize:vertical}
+button{padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer}button:hover{border-color:var(--acc)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--acc)}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.row>*{flex:1}
+#remaining{font-size:52px;font-weight:700;color:var(--acc);text-align:center;line-height:1.2}
+#context{font-size:20px;line-height:2;background:var(--bg);border-radius:10px;padding:14px;min-height:96px;overflow-wrap:anywhere}#context b{background:var(--acc);color:#fff;border-radius:4px;padding:0 8px}
+.actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}.actions button{text-align:start;padding:12px}
+kbd{font:12px monospace;background:var(--soft);border-radius:4px;padding:2px 6px;margin-inline-end:8px}
+.sitem{display:flex;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.sitem .nm{flex:1;overflow-wrap:anywhere}.sitem button{padding:3px 9px;font-size:13px}
+#scriptList{max-height:420px;overflow:auto}#sOut{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border-radius:8px;padding:10px;min-height:44px;direction:ltr;text-align:left}#sOut.err,#syncStatus.err{color:var(--bad)}
+.empty,footer{color:var(--mute);font-size:13px}footer{text-align:center}summary{cursor:pointer}
 </style>
 </head>
 <body>
@@ -63,61 +46,17 @@
 </div>
 
 <main id="app" hidden>
-  <div class="card">
-    <h1>معالجة النقاط الملونة</h1>
-    <div id="status">جارٍ الاتصال بـ InDesign…</div>
-  </div>
+<header><div class="bar"><h1>مركز أوامر InDesign</h1><span id="status">جارٍ الاتصال…</span>
+<nav><button data-tab="dots" class="on">معالجة النقاط</button><button data-tab="scripts">السكريبتات</button><button data-tab="conn">الربط والأجهزة</button><button data-tab="set">الإعدادات</button></nav></div></header>
 
-  <div class="card">
-    <label for="color">لون النقاط</label>
-    <select id="color"></select>
-    <div class="row">
-      <button id="pick">لون النص المحدد</button>
-      <button id="reload">تحديث الألوان</button>
-    </div>
-    <div class="row">
-      <button id="search" class="primary">ابحث (Shift+8)</button>
-    </div>
-  </div>
-
-  <div class="card" id="remainBox">
-    <label>المتبقي</label>
-    <div id="remaining">-</div>
-  </div>
-
-  <details class="card" id="connCard" hidden open>
-    <summary><b>برنامج الربط مع InDesign</b></summary>
-    <p>ثبّته <b>مرة واحدة على كل جهاز</b> (Windows)، فيعمل بعدها تلقائياً مع بدء Windows دون نافذة:</p>
-    <ol>
-      <li>اضغط «تنزيل برنامج الربط».</li>
-      <li>انقر على الملف مرتين. إن ظهر تحذير Windows فاختر «مزيد من المعلومات» ثم «تشغيل على أي حال».</li>
-      <li>اكتب <b>1</b> ثم اضغط Enter للتثبيت. سيتصل الموقع تلقائياً، ولا تحتاج إلى تنزيله ثانية.</li>
-    </ol>
-    <p class="empty">على جهاز جديد: اربط GitHub أولاً (من بطاقة السكريبتات) ثم نزّل البرنامج، فيحمل الرمز المشترك. لإزالته: شغّل الملف المنزَّل واختر 3.</p>
-    <p id="tokenNote" class="empty" hidden><b>تنبيه:</b> تغيّر رمز الاقتران ليطابق المحفوظ في موقعك. إن كان البرنامج مثبّتاً على هذا الجهاز من قبل فنزّله وثبّته مرة أخرى.</p>
-    <div class="row"><button id="dl" class="primary">تنزيل برنامج الربط (Windows)</button></div>
-  </details>
-
-  <div class="card">
-    <b>الحواسيب</b>
-    <div id="compList"></div>
-  </div>
-
-  <div class="card" id="pairRow" hidden>
-    <label for="pairBox">رمز الاقتران (يظهر في نافذة الخادم على جهازك)</label>
-    <input id="pairBox" type="password" autocomplete="off">
-    <div class="row"><button id="pairBtn" class="primary">اقتران</button></div>
-  </div>
-
-  <div class="card" id="passRow">
-    <label for="pass">كلمة السر لإظهار الإعدادات</label>
-    <input id="pass" type="password" autocomplete="off">
-  </div>
-
-  <div class="card" id="settings" hidden>
-    <div id="counter">ابحث أولاً</div>
-    <p id="context"></p>
-    <div class="actions">
+<section id="tab-dots"><div class="grid"><div>
+  <div class="card"><h2>البحث</h2><label for="color">لون النقاط</label><select id="color"></select>
+    <div class="row"><button id="pick">لون المحدد</button><button id="reload">تحديث الألوان</button></div>
+    <div class="row"><button id="search" class="primary">ابحث (Shift+8)</button></div></div>
+  <div class="card"><h2>المتبقي</h2><div id="remaining">-</div></div>
+</div><div>
+  <div class="card" id="passRow"><label for="pass">كلمة السر لإظهار أدوات المعالجة</label><input id="pass" type="password" autocomplete="off"></div>
+  <div class="card" id="settings" hidden><h2 id="counter">ابحث أولاً</h2><p id="context"></p><div class="actions">
       <button data-n="1"><kbd>Shift+1</kbd>حذف النقطة</button>
       <button data-n="2"><kbd>Shift+2</kbd>تحويلها إلى فارزة ،</button>
       <button data-n="3"><kbd>Shift+3</kbd>تحويلها إلى فارزة منقوطة ؛</button>
@@ -126,14 +65,13 @@
       <button data-n="6"><kbd>Shift+6</kbd>السابقة</button>
       <button data-n="7"><kbd>Shift+7</kbd>تلوينها بالأسود والانتقال للتالية</button>
       <button id="fold"><kbd>Shift+0</kbd>طي الإعدادات</button>
-    </div>
-  </div>
+    </div></div>
+</div></div></section>
 
-  <div class="card" id="scriptsCard">
-    <h1 style="font-size:18px">السكريبتات</h1>
-    <div id="scriptList"></div>
-
-    <label for="sName" style="margin-top:12px">اسم السكريبت</label>
+<section id="tab-scripts" hidden><div class="grid">
+  <div class="card"><h2>المحفوظة</h2><input id="sFilter" type="search" placeholder="بحث بالاسم"><div id="scriptList"></div>
+    <div class="row"><button id="sOpen">فتح ملف .jsx</button></div></div>
+  <div class="card"><h2>المحرر</h2><label for="sName" style="margin-top:12px">اسم السكريبت</label>
     <input id="sName" type="text" autocomplete="off">
     <label for="sCode">الكود (JavaScript / ExtendScript الخاص بـ InDesign)</label>
     <textarea id="sCode" rows="9" spellcheck="false" placeholder="app.activeDocument.name;"></textarea>
@@ -142,14 +80,20 @@
       <button id="sRunNow">تشغيل الآن</button>
       <button id="sNew">جديد</button>
     </div>
-    <div class="row">
-      <button id="sOpen">فتح ملف .jsx</button>
-      <button id="sExport">نسخة احتياطية</button>
-      <button id="sImport">استيراد</button>
-    </div>
-    <label class="chk"><input type="checkbox" id="sConfirm" checked> اسأل قبل التشغيل</label>
+    <pre id="sOut"></pre></div>
+</div></section>
 
-    <details id="ghBox" style="margin-top:12px">
+<section id="tab-conn" hidden><div class="grid"><div class="card"><h2>الأجهزة</h2><div id="compList"></div></div><div>
+  <details class="card" id="connCard" open><summary><b>سكريبت الربط</b></summary>
+    <ol><li>نزّل السكريبت وضعه في مجلد Scripts Panel في InDesign.</li><li>شغّله من لوحة Scripts بالنقر المزدوج.</li><li>وافق على التشغيل التلقائي إن أردت ألا تعيد ذلك.</li></ol>
+    <p class="empty">لإيقافه شغّله ثانية واختر «لا». الملف يحوي رمزك السري فلا ترسله لأحد.</p>
+    <p id="tokenNote" class="empty" hidden><b>تغيّر رمز الاقتران:</b> نزّل السكريبت مرة أخرى.</p>
+    <div class="row"><button id="dl" class="primary">تنزيل سكريبت الربط</button></div></details>
+  <div class="card" id="pairRow" hidden><label for="pairBox">رمز اقتران يدوي</label><input id="pairBox" type="password"><div class="row"><button id="pairBtn">اقتران</button></div></div>
+</div></div></section>
+
+<section id="tab-set" hidden>
+  <div class="card"><details id="ghBox" style="margin-top:12px">
       <summary><b>الحفظ في الموقع (GitHub)</b> <span id="ghState"></span></summary>
       <p class="empty">يحفظ سكريبتاتك داخل مستودع موقعك في ملف <code>scripts.enc.json</code>، <b>مشفّرةً بكلمة سر الموقع</b>، فتظهر في أي جهاز تفتح منه الموقع. تحتاج رمز وصول (Token) من GitHub:</p>
       <ol class="empty">
@@ -169,33 +113,32 @@
         <button id="ghOff">فصل</button>
       </div>
     </details>
-    <div id="syncStatus" class="empty"></div>
-    <input type="file" id="fileJsx" accept=".jsx,.js,.txt" hidden>
-    <input type="file" id="fileImport" accept=".json,application/json" hidden>
-    <pre id="sOut"></pre>
-    <p class="empty">قبل ربط GitHub تُحفظ السكريبتات في هذا المتصفح فقط. شغّل سكريبتات تثق بها فقط، فهي تعمل بصلاحيات InDesign كاملة.</p>
-  </div>
-
-  <footer>تطوير: مصطفى الجنابي © 2027</footer>
+    <div id="syncStatus" class="empty"></div></div>
+  <div class="card"><h2>النسخ الاحتياطي والأمان</h2>
+    <div class="row"><button id="sExport">تصدير السكريبتات</button><button id="sImport">استيراد</button><button id="lockNow">قفل الموقع</button></div>
+    <label class="chk"><input type="checkbox" id="sConfirm" checked> اسأل قبل تشغيل أي سكريبت</label></div>
+  <input type="file" id="fileJsx" accept=".jsx,.js,.txt" hidden><input type="file" id="fileImport" accept=".json" hidden>
+</section>
+<footer>تطوير: مصطفى الجنابي © 2027</footer>
 </main>
 
 <script type="text/plain" id="connector-src">
-$ErrorActionPreference = "Stop"
-$InstallDir      = Join-Path $env:LOCALAPPDATA "InDesignConnector"
-$InstalledScript = Join-Path $InstallDir "connector.ps1"
-$StartupDir      = [Environment]::GetFolderPath("Startup")
-$ProgramsDir     = [Environment]::GetFolderPath("Programs")
-# true when this copy was started by Windows from the installed location (hidden, no prompts)
-$IsService = ($PSCommandPath -eq $InstalledScript)
-if (-not $IsService) { try { $Host.UI.RawUI.WindowTitle = "InDesign Connector" } catch {} }
-$Port    = 3939
-$Token   = "@@TOKEN@@"
-$Origins = @("@@ORIGIN@@")
-$Allowed = @("ping", "swatches", "selectionColor", "search", "act", "runScript")
-
-$Template = @'
-// \u064a\u064f\u0646\u0641\u064e\u0651\u0630 \u062f\u0627\u062e\u0644 InDesign. \u0627\u0644\u0645\u062a\u063a\u064a\u0631 __cmd \u064a\u062d\u0642\u0646\u0647 \u0627\u0644\u062e\u0627\u062f\u0645 \u0642\u0628\u0644 \u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062f.
+#targetengine "dotsBridge"
 (function () {
+    var PORT = 3940, TOKEN = "@@TOKEN@@", ORIGIN = "@@ORIGIN@@";
+    function S(s) {
+        s = String(s); var r = '"';
+        for (var i = 0; i < s.length; i++) {
+            var c = s.charAt(i), n = s.charCodeAt(i);
+            if (c === '"') r += '\\"';
+            else if (c === "\\") r += "\\\\";
+            else if (n < 32 || n > 126) r += "\\u" + ("0000" + n.toString(16)).slice(-4);
+            else r += c;
+        }
+        return r + '"';
+    }
+    function runDots(__cmd) {
+        return (function () {
     var doc = null;
 
     // ---- \u062a\u062d\u0648\u064a\u0644 \u0627\u0644\u0646\u062a\u064a\u062c\u0629 \u0625\u0644\u0649 JSON (ExtendScript \u0644\u0627 \u064a\u0645\u0644\u0643 JSON) ----
@@ -357,227 +300,77 @@ $Template = @'
     }
 })();
 
-'@
-
-# ASCII only: converts any non-ASCII character to \uXXXX so InDesign reads it safely
-function Asc([string]$s) {
-  [regex]::Replace($s, '[^\x00-\x7F]', [System.Text.RegularExpressions.MatchEvaluator]{
-    param($m) ('\u{0:x4}' -f [int][char]$m.Value)
-  })
-}
-
-# Wrapper used for user scripts: one undo step, errors caught (no blocking dialog), JSON result
-$Wrapper = @'
-(function () {
-  function S(s) {
-    s = String(s); var r = '"';
-    for (var i = 0; i < s.length; i++) {
-      var c = s.charAt(i), n = s.charCodeAt(i);
-      if (c === '"') r += '\\"';
-      else if (c === "\\") r += "\\\\";
-      else if (n < 32 || n > 126) r += "\\u" + ("0000" + n.toString(16)).slice(-4);
-      else r += c;
     }
-    return r + '"';
-  }
-  try {
-    var r = app.doScript(File(%%PATH%%), ScriptLanguage.JAVASCRIPT, undefined, UndoModes.ENTIRE_SCRIPT, %%NAME%%);
-    return '{"ok":true,"result":' + S(r === undefined || r === null ? "" : r) + '}';
-  } catch (e) {
-    return '{"error":"script","message":' + S(e.message + (e.line ? " (line " + e.line + ")" : "")) + '}';
-  }
+    function stop() {
+        var b = $.global.dotsBridge;
+        if (b) { try { b.task.remove(); } catch (e) {} try { b.server.close(); } catch (e2) {} }
+        $.global.dotsBridge = null;
+    }
+    function reply(c, status, body, origin) {
+        var h = "HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " + body.length + "\r\n";
+        if (origin) h += "Access-Control-Allow-Origin: " + origin + "\r\nVary: Origin\r\n" +
+            "Access-Control-Allow-Headers: content-type, x-token\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\n" +
+            "Access-Control-Allow-Private-Network: true\r\n";
+        c.write(h + "\r\n" + body);
+    }
+    function serve(c) {
+        c.timeout = 2;
+        var first = String(c.readln()), head = {}, line, i, n = 0;
+        if (!first) return;
+        while (n++ < 60) {
+            line = String(c.readln()).replace(/\r$/, "");
+            if (line === "") break;
+            i = line.indexOf(":");
+            if (i > 0) head[line.substr(0, i).toLowerCase()] = line.substr(i + 1).replace(/^\s+|\s+$/g, "");
+        }
+        var origin = head.origin;
+        if (origin && origin !== ORIGIN) return reply(c, "403 Forbidden", '{"error":"origin"}');
+        if (first.indexOf("OPTIONS") === 0) return reply(c, "204 No Content", "", origin);
+        if (head["x-token"] !== TOKEN) return reply(c, "403 Forbidden", '{"error":"token"}', origin);
+        var len = Number(head["content-length"]), body = "", part;
+        if (!(len > 0 && len < 400000)) return reply(c, "400 Bad Request", '{"error":"length"}', origin);
+        while (body.length < len) { part = c.read(len - body.length); if (!part) break; body += part; }
+        var out;
+        try {
+            var cmd = eval("(" + body + ")");   // only after the token check
+            if (cmd.cmd === "ping") {
+                out = '{"ok":true,"indesign":true,"computer":' + S($.getenv("COMPUTERNAME") || $.getenv("HOSTNAME") || "InDesign") + '}';
+            } else if (cmd.cmd === "runScript") {
+                var r = app.doScript(String(cmd.code), ScriptLanguage.JAVASCRIPT, undefined, UndoModes.ENTIRE_SCRIPT, String(cmd.name || "Site script"));
+                out = '{"ok":true,"result":' + S(r === undefined || r === null ? "" : r) + '}';
+            } else out = runDots(cmd);
+        } catch (e) {
+            out = '{"error":"script","message":' + S(e.message + (e.line ? " (line " + e.line + ")" : "")) + '}';
+        }
+        reply(c, "200 OK", out, origin);
+    }
+
+    var self = null;
+    try { self = app.activeScript; } catch (e) {}
+    var auto = self !== null && /startup scripts/i.test(decodeURI(self.fsName));
+    if ($.global.dotsBridge && !auto) {
+        if (!confirm("\u0627\u0644\u0631\u0628\u0637 \u064A\u0639\u0645\u0644. \u0646\u0639\u0645: \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0631\u0628\u0637\u060C \u0644\u0627: \u0625\u064A\u0642\u0627\u0641\u0647")) { stop(); return; }
+    }
+    stop();
+    var server = new Socket();
+    if (!server.listen(PORT, "BINARY")) { alert("Cannot open port " + PORT); return; }
+    var old = app.idleTasks.itemByName("dotsBridge");
+    if (old.isValid) old.remove();
+    var task = app.idleTasks.add({ name: "dotsBridge", sleep: 150 });
+    task.addEventListener(IdleEvent.ON_IDLE, function () {
+        var c = server.poll();
+        if (!c) return;
+        try { serve(c); } catch (e) {} finally { c.close(); }
+    });
+    $.global.dotsBridge = { server: server, task: task };
+    if (auto || !self) return;
+    if (confirm("\u062A\u0645 \u0627\u0644\u0631\u0628\u0637. \u0647\u0644 \u062A\u0631\u064A\u062F \u062A\u0634\u063A\u064A\u0644\u0647 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0645\u0639 InDesign\u061F")) {
+        var dir = new Folder(app.filePath + "/Scripts/startup scripts");
+        if (!dir.exists) dir.create();
+        if (!self.copy(dir.fsName + "/InDesignBridge.jsx"))
+            alert("\u0627\u0646\u0633\u062E \u0627\u0644\u0645\u0644\u0641 \u064A\u062F\u0648\u064A\u0627\u064B \u0625\u0644\u0649:\n" + dir.fsName);
+    }
 })();
-'@
-
-$script:app = $null
-function Run-InDesign([string]$jsx) {
-  $err = "unknown"
-  for ($attempt = 0; $attempt -lt 2; $attempt++) {
-    try {
-      if ($null -eq $script:app) { $script:app = New-Object -ComObject InDesign.Application }
-      return [string]$script:app.DoScript($jsx, 1246973031)
-    } catch {
-      $script:app = $null
-      $err = $_.Exception.Message
-    }
-  }
-  return '{"error":"indesign","message":' + (ConvertTo-Json -Compress -InputObject (Asc $err)) + '}'
-}
-
-function Send($ctx, [int]$code, [string]$body, [string]$origin) {
-  $r = $ctx.Response
-  $r.StatusCode = $code
-  if ($origin) {
-    $r.AddHeader("Access-Control-Allow-Origin", $origin)
-    $r.AddHeader("Vary", "Origin")
-    $r.AddHeader("Access-Control-Allow-Headers", "content-type, x-token")
-    $r.AddHeader("Access-Control-Allow-Methods", "POST, OPTIONS")
-    $r.AddHeader("Access-Control-Allow-Private-Network", "true")
-  }
-  $bytes = [Text.Encoding]::UTF8.GetBytes($body)
-  $r.ContentType = "application/json; charset=utf-8"
-  $r.ContentLength64 = $bytes.Length
-  if ($bytes.Length -gt 0) { $r.OutputStream.Write($bytes, 0, $bytes.Length) }
-  $r.Close()
-}
-
-function Log([string]$m) {
-  if ($IsService) {
-    try {
-      $f = Join-Path $InstallDir "log.txt"
-      if ((Test-Path $f) -and ((Get-Item $f).Length -gt 200000)) { Remove-Item $f -Force }
-      Add-Content -LiteralPath $f -Value ((Get-Date -Format s) + " " + $m)
-    } catch {}
-  } else { Write-Host $m }
-}
-
-function Stop-OldConnector {
-  Get-CimInstance Win32_Process |
-    Where-Object { $_.Name -eq "powershell.exe" -and $_.ProcessId -ne $PID -and $_.CommandLine -like "*InDesignConnector*connector.ps1*" } |
-    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-}
-
-$UninstallBat = @'
-@echo off
-echo Removing InDesign Connector...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'powershell.exe' -and $_.CommandLine -like '*InDesignConnector*connector.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Remove-Item -LiteralPath ([Environment]::GetFolderPath('Startup') + '\InDesignConnector.vbs') -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath ([Environment]::GetFolderPath('Programs') + '\InDesign Connector.lnk') -Force -ErrorAction SilentlyContinue"
-set "D=%~dp0"
-if "%D:~-1%"=="\" set "D=%D:~0,-1%"
-start "" /min cmd /c "ping 127.0.0.1 -n 3 >nul & rmdir /s /q "%D%""
-echo Done. You can close this window.
-'@
-
-function Install-Connector {
-  if (-not $global:IDC_SRC) { throw "Run the downloaded .bat file, not this script directly." }
-  New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-  Stop-OldConnector
-  [IO.File]::WriteAllText($InstalledScript, $global:IDC_SRC, [Text.Encoding]::ASCII)
-  $launcher = Join-Path $InstallDir "start-hidden.vbs"
-  $vbs = 'CreateObject("WScript.Shell").Run "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""' + $InstalledScript + '""", 0, False'
-  [IO.File]::WriteAllText($launcher, $vbs, [Text.Encoding]::ASCII)
-  [IO.File]::WriteAllText((Join-Path $InstallDir "Uninstall.bat"), ($UninstallBat -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
-  Copy-Item -LiteralPath $launcher -Destination (Join-Path $StartupDir "InDesignConnector.vbs") -Force
-  try {
-    $sh = New-Object -ComObject WScript.Shell
-    $lnk = $sh.CreateShortcut((Join-Path $ProgramsDir "InDesign Connector.lnk"))
-    $lnk.TargetPath = "wscript.exe"
-    $lnk.Arguments = '"' + $launcher + '"'
-    $lnk.Save()
-  } catch {}
-  Start-Process -FilePath "wscript.exe" -ArgumentList ('"' + $launcher + '"')
-}
-
-function Uninstall-Connector {
-  Stop-OldConnector
-  Remove-Item -LiteralPath (Join-Path $StartupDir "InDesignConnector.vbs") -Force -ErrorAction SilentlyContinue
-  Remove-Item -LiteralPath (Join-Path $ProgramsDir "InDesign Connector.lnk") -Force -ErrorAction SilentlyContinue
-  Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
-}
-
-if (-not $IsService) {
-  $installed = Test-Path $InstalledScript
-  Write-Host ""
-  Write-Host "  InDesign Connector"
-  Write-Host "  ------------------"
-  if ($installed) { Write-Host "  Already installed on this computer." }
-  Write-Host "  [1] Install / update  (starts by itself with Windows, no window)   <- recommended"
-  Write-Host "  [2] Run once now      (keep this window open)"
-  if ($installed) { Write-Host "  [3] Uninstall" }
-  Write-Host ""
-  $choice = Read-Host "  Type 1, 2 or 3 and press Enter (Enter alone = 1)"
-  if (-not $choice) { $choice = "1" }
-  if ($choice -eq "1") {
-    Install-Connector
-    Write-Host ""
-    Write-Host "  Installed. The connector is now running in the background and will start"
-    Write-Host "  automatically with Windows. Go back to the website: it connects by itself."
-    Start-Sleep -Seconds 6
-    exit 0
-  }
-  if ($choice -eq "3" -and $installed) {
-    Uninstall-Connector
-    Write-Host "  Uninstalled."
-    Start-Sleep -Seconds 4
-    exit 0
-  }
-}
-
-$listener = New-Object System.Net.HttpListener
-$listener.Prefixes.Add("http://localhost:$Port/")
-try { $listener.Start() } catch {
-  if ($IsService) { Log "Port $Port is busy; another connector is already running."; exit 1 }
-  Write-Host "Cannot start on port $Port. A connector is probably already running (installed copy?)."
-  Read-Host "Press Enter to close"
-  exit 1
-}
-Log "InDesign connector is running on http://localhost:$Port"
-Log ("Allowed site: " + ($Origins -join ", "))
-if (-not $IsService) { Write-Host "Keep this window open while you work. Close it to stop." }
-
-while ($listener.IsListening) {
-  $ctx = $listener.GetContext()
-  try {
-    $req = $ctx.Request
-    $origin = $req.Headers["Origin"]
-    $echo = $null
-    if ($origin) {
-      if (($Origins -contains $origin) -or ($origin -eq "http://localhost:$Port")) { $echo = $origin }
-      else { Send $ctx 403 '{"error":"origin"}' $null; continue }
-    }
-    if ($req.HttpMethod -eq "OPTIONS") { Send $ctx 204 "" $echo; continue }
-    if ($req.HttpMethod -ne "POST" -or $req.Url.AbsolutePath -ne "/api") { Send $ctx 404 '{"error":"not_found"}' $echo; continue }
-    if ($req.Headers["x-token"] -ne $Token) { Send $ctx 403 '{"error":"token"}' $echo; continue }
-
-    $sr = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8)
-    $raw = $sr.ReadToEnd(); $sr.Close()
-    $in = $raw | ConvertFrom-Json
-    if ($Allowed -notcontains $in.cmd) { Send $ctx 400 '{"error":"unknown_cmd"}' $echo; continue }
-
-    $running = [bool](Get-Process -Name InDesign -ErrorAction SilentlyContinue)
-    if ([string]$in.cmd -eq "ping") {
-      $pc = ConvertTo-Json -Compress -InputObject (Asc ([string]$env:COMPUTERNAME))
-      Send $ctx 200 ('{"ok":true,"computer":' + $pc + ',"indesign":' + $running.ToString().ToLower() + '}') $echo
-      continue
-    }
-    if (-not $running) { Send $ctx 200 '{"error":"no_indesign"}' $echo; continue }
-
-    if ([string]$in.cmd -eq "runScript") {
-      $code = [string]$in.code
-      if ($code.Length -gt 300000) { Send $ctx 400 '{"error":"too_big"}' $echo; continue }
-      $id = [guid]::NewGuid().ToString("N")
-      $dir = [IO.Path]::GetTempPath()
-      $userFile = Join-Path $dir ("idu_" + $id + ".jsx")
-      $wrapFile = Join-Path $dir ("idw_" + $id + ".jsx")
-      $pathJson = Asc (ConvertTo-Json -Compress -InputObject ($userFile -replace '\\', '/'))
-      $nameJson = Asc (ConvertTo-Json -Compress -InputObject ([string]$in.name))
-      [IO.File]::WriteAllText($userFile, (Asc $code), [Text.Encoding]::ASCII)
-      [IO.File]::WriteAllText($wrapFile, $Wrapper.Replace("%%PATH%%", $pathJson).Replace("%%NAME%%", $nameJson), [Text.Encoding]::ASCII)
-      try { $out = Run-InDesign $wrapFile }
-      finally { Remove-Item -LiteralPath $userFile, $wrapFile -Force -ErrorAction SilentlyContinue }
-      if (-not $out -or -not $out.TrimStart().StartsWith("{")) { $out = '{"error":"empty"}' }
-      Send $ctx 200 $out $echo
-      continue
-    }
-
-    # only known fields are passed on to InDesign
-    $p = @{ cmd = [string]$in.cmd }
-    if ($null -ne $in.color)  { $p.color  = [string]$in.color }
-    if ($null -ne $in.key)    { $p.key    = [string]$in.key }
-    if ($null -ne $in.index)  { $p.index  = [int]$in.index }
-    if ($null -ne $in.action) { $p.action = [int]$in.action }
-    $json = Asc (ConvertTo-Json -Compress -InputObject $p)
-
-    $file = Join-Path ([IO.Path]::GetTempPath()) ("idconn_" + [guid]::NewGuid().ToString("N") + ".jsx")
-    [IO.File]::WriteAllText($file, ("var __cmd = " + $json + ";`r`n" + $Template), [Text.Encoding]::ASCII)
-    try { $out = Run-InDesign $file } finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
-
-    if (-not $out -or -not $out.TrimStart().StartsWith("{")) { $out = '{"error":"empty"}' }
-    Send $ctx 200 $out $echo
-  } catch {
-    Log ("Error: " + $_.Exception.Message)
-    try { Send $ctx 500 '{"error":"server"}' $null } catch {}
-  }
-}
 
 </script>
 
@@ -591,7 +384,7 @@ async function sha(text) {
 let unlocked = false;
 const INJECTED = "__TOKEN__";   // يحقنه الخادم المحلي؛ على GitHub يبقى كما هو فيُطلب رمز الاقتران
 const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname) && location.port === "3939";
-const BASE = LOCAL ? "" : "http://localhost:3939";
+const BASE = LOCAL ? "" : "http://127.0.0.1:3940";
 let TOKEN = INJECTED.startsWith("__") ? (localStorage.getItem("pairToken") || "") : INJECTED;
 const $ = id => document.getElementById(id);
 const state = { key: null, index: 0 };
@@ -615,7 +408,7 @@ async function call(cmd, extra) {
   const r = await fetch(BASE + "/api", {
     method: "POST",
     headers: { "content-type": "application/json", "x-token": TOKEN },
-    body: JSON.stringify(Object.assign({ cmd }, extra || {})),
+    body: JSON.stringify(Object.assign({ cmd }, extra || {})).replace(/[\u007f-\uffff]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")),
   });
   if (r.status === 403) throw new Error("token");
   if (!r.ok) throw new Error("HTTP " + r.status);
@@ -715,7 +508,7 @@ $("pass").oninput = async () => {
 
 // الاختصارات تعمل سواء كانت الإعدادات مطوية أم مفتوحة
 document.addEventListener("keydown", e => {
-  if (!unlocked) return;
+  if (!unlocked || $("tab-dots").hidden) return;
   const m = /^Digit([0-8])$/.exec(e.code);
   if (!e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || !m) return;
   e.preventDefault();
@@ -752,22 +545,14 @@ $("dl").onclick = () => {
   if (location.protocol === "file:") {
     return setStatus("افتح الموقع من رابطه على GitHub (وليس من ملف على جهازك) ثم نزّل البرنامج", true);
   }
-  const head = [
-    "@echo off",
-    'set "IDC_SELF=%~f0"',
-    "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$l = Get-Content -LiteralPath $env:IDC_SELF -Encoding UTF8 | Select-Object -Skip 5; $global:IDC_SRC = ($l -join [Environment]::NewLine); Invoke-Expression $global:IDC_SRC\"",
-    "exit /b",
-    ":: ---- PowerShell code below (do not edit) ----",
-  ];
-  const body = $("connector-src").textContent.replace(/^\s+/, "")
+  const text = $("connector-src").textContent.replace(/^\s+/, "")
     .replace("@@TOKEN@@", TOKEN).replace("@@ORIGIN@@", location.origin);
-  const text = head.join("\r\n") + "\r\n" + body.replace(/\r?\n/g, "\r\n").trimEnd() + "\r\n";
   const url = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" }));
   const a = document.createElement("a");
-  a.href = url; a.download = "InDesignConnector.bat";
+  a.href = url; a.download = "InDesignBridge.jsx";
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
-  setStatus("تم التنزيل. شغّل الملف واختر 1 للتثبيت، وسيتصل الموقع تلقائياً.");
+  setStatus("تم التنزيل. شغّل السكريبت من داخل InDesign.");
   poll();
 };
 $("pairBtn").onclick = () => {
@@ -1076,7 +861,8 @@ function renderScripts() {
     box.append(p);
     return;
   }
-  for (const s of list) {
+  const q = $("sFilter").value.trim().toLowerCase();
+  for (const s of list.filter(x => x.name.toLowerCase().includes(q))) {
     const row = document.createElement("div");
     row.className = "sitem";
     const nm = document.createElement("span");
@@ -1205,6 +991,14 @@ $("fileImport").onchange = async e => {
   }
 };
 renderScripts();
+function showTab(name) {
+  for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === name);
+  for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== "tab-" + name;
+}
+for (const b of document.querySelectorAll("nav button")) b.onclick = () => showTab(b.dataset.tab);
+$("status").onclick = () => showTab("conn");
+$("sFilter").oninput = renderScripts;
+$("lockNow").onclick = () => location.reload();
 
 // ---- قفل الموقع ----
 function openSite() {
