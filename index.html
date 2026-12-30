@@ -329,7 +329,14 @@ kbd{font:12px monospace;background:var(--soft);border-radius:4px;padding:2px 6px
         if (head["x-token"] !== TOKEN) return reply(c, "403 Forbidden", '{"error":"token"}', origin);
         var len = Number(head["content-length"]), body = "", part;
         if (!(len > 0 && len < 400000)) return reply(c, "400 Bad Request", '{"error":"length"}', origin);
-        while (body.length < len) { part = c.read(len - body.length); if (!part) break; body += part; }
+        // the body may arrive after the headers: wait for all of it (and drop a leftover line break)
+        var deadline = new Date().getTime() + 5000;
+        while (body.length < len && new Date().getTime() < deadline) {
+            part = c.read(len - body.length);
+            if (part) body = (body + part).replace(/^[\r\n]+/, "");
+            else $.sleep(15);
+        }
+        if (body.length < len) return reply(c, "200 OK", '{"error":"incomplete","message":' + S("received " + body.length + " of " + len) + '}', origin);
         var out;
         try {
             var cmd = eval("(" + body + ")");   // only after the token check
