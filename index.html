@@ -87,14 +87,21 @@
 
   <details class="card" id="connCard" hidden open>
     <summary><b>برنامج الربط مع InDesign</b></summary>
-    <p>الموقع لا يستطيع التحكم في InDesign مباشرة، فنزّل برنامج الربط وشغّله على الجهاز الذي عليه InDesign (Windows):</p>
+    <p>ثبّته <b>مرة واحدة على كل جهاز</b> (Windows)، فيعمل بعدها تلقائياً مع بدء Windows دون نافذة:</p>
     <ol>
       <li>اضغط «تنزيل برنامج الربط».</li>
-      <li>انقر على الملف المنزَّل مرتين. إن ظهر تحذير من Windows فاختر «مزيد من المعلومات» ثم «تشغيل على أي حال».</li>
-      <li>اترك النافذة السوداء مفتوحة وافتح InDesign، وسيتصل الموقع تلقائياً.</li>
+      <li>انقر على الملف مرتين. إن ظهر تحذير Windows فاختر «مزيد من المعلومات» ثم «تشغيل على أي حال».</li>
+      <li>اكتب <b>1</b> ثم اضغط Enter للتثبيت. سيتصل الموقع تلقائياً، ولا تحتاج إلى تنزيله ثانية.</li>
     </ol>
+    <p class="empty">على جهاز جديد: اربط GitHub أولاً (من بطاقة السكريبتات) ثم نزّل البرنامج، فيحمل الرمز المشترك. لإزالته: شغّل الملف المنزَّل واختر 3.</p>
+    <p id="tokenNote" class="empty" hidden><b>تنبيه:</b> تغيّر رمز الاقتران ليطابق المحفوظ في موقعك. إن كان البرنامج مثبّتاً على هذا الجهاز من قبل فنزّله وثبّته مرة أخرى.</p>
     <div class="row"><button id="dl" class="primary">تنزيل برنامج الربط (Windows)</button></div>
   </details>
+
+  <div class="card">
+    <b>الحواسيب</b>
+    <div id="compList"></div>
+  </div>
 
   <div class="card" id="pairRow" hidden>
     <label for="pairBox">رمز الاقتران (يظهر في نافذة الخادم على جهازك)</label>
@@ -174,7 +181,13 @@
 
 <script type="text/plain" id="connector-src">
 $ErrorActionPreference = "Stop"
-$Host.UI.RawUI.WindowTitle = "InDesign Connector"
+$InstallDir      = Join-Path $env:LOCALAPPDATA "InDesignConnector"
+$InstalledScript = Join-Path $InstallDir "connector.ps1"
+$StartupDir      = [Environment]::GetFolderPath("Startup")
+$ProgramsDir     = [Environment]::GetFolderPath("Programs")
+# true when this copy was started by Windows from the installed location (hidden, no prompts)
+$IsService = ($PSCommandPath -eq $InstalledScript)
+if (-not $IsService) { try { $Host.UI.RawUI.WindowTitle = "InDesign Connector" } catch {} }
 $Port    = 3939
 $Token   = "@@TOKEN@@"
 $Origins = @("@@ORIGIN@@")
@@ -408,16 +421,98 @@ function Send($ctx, [int]$code, [string]$body, [string]$origin) {
   $r.Close()
 }
 
+function Log([string]$m) {
+  if ($IsService) {
+    try {
+      $f = Join-Path $InstallDir "log.txt"
+      if ((Test-Path $f) -and ((Get-Item $f).Length -gt 200000)) { Remove-Item $f -Force }
+      Add-Content -LiteralPath $f -Value ((Get-Date -Format s) + " " + $m)
+    } catch {}
+  } else { Write-Host $m }
+}
+
+function Stop-OldConnector {
+  Get-CimInstance Win32_Process |
+    Where-Object { $_.Name -eq "powershell.exe" -and $_.ProcessId -ne $PID -and $_.CommandLine -like "*InDesignConnector*connector.ps1*" } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
+$UninstallBat = @'
+@echo off
+echo Removing InDesign Connector...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'powershell.exe' -and $_.CommandLine -like '*InDesignConnector*connector.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Remove-Item -LiteralPath ([Environment]::GetFolderPath('Startup') + '\InDesignConnector.vbs') -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath ([Environment]::GetFolderPath('Programs') + '\InDesign Connector.lnk') -Force -ErrorAction SilentlyContinue"
+set "D=%~dp0"
+if "%D:~-1%"=="\" set "D=%D:~0,-1%"
+start "" /min cmd /c "ping 127.0.0.1 -n 3 >nul & rmdir /s /q "%D%""
+echo Done. You can close this window.
+'@
+
+function Install-Connector {
+  if (-not $global:IDC_SRC) { throw "Run the downloaded .bat file, not this script directly." }
+  New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+  Stop-OldConnector
+  [IO.File]::WriteAllText($InstalledScript, $global:IDC_SRC, [Text.Encoding]::ASCII)
+  $launcher = Join-Path $InstallDir "start-hidden.vbs"
+  $vbs = 'CreateObject("WScript.Shell").Run "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""' + $InstalledScript + '""", 0, False'
+  [IO.File]::WriteAllText($launcher, $vbs, [Text.Encoding]::ASCII)
+  [IO.File]::WriteAllText((Join-Path $InstallDir "Uninstall.bat"), ($UninstallBat -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
+  Copy-Item -LiteralPath $launcher -Destination (Join-Path $StartupDir "InDesignConnector.vbs") -Force
+  try {
+    $sh = New-Object -ComObject WScript.Shell
+    $lnk = $sh.CreateShortcut((Join-Path $ProgramsDir "InDesign Connector.lnk"))
+    $lnk.TargetPath = "wscript.exe"
+    $lnk.Arguments = '"' + $launcher + '"'
+    $lnk.Save()
+  } catch {}
+  Start-Process -FilePath "wscript.exe" -ArgumentList ('"' + $launcher + '"')
+}
+
+function Uninstall-Connector {
+  Stop-OldConnector
+  Remove-Item -LiteralPath (Join-Path $StartupDir "InDesignConnector.vbs") -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath (Join-Path $ProgramsDir "InDesign Connector.lnk") -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+if (-not $IsService) {
+  $installed = Test-Path $InstalledScript
+  Write-Host ""
+  Write-Host "  InDesign Connector"
+  Write-Host "  ------------------"
+  if ($installed) { Write-Host "  Already installed on this computer." }
+  Write-Host "  [1] Install / update  (starts by itself with Windows, no window)   <- recommended"
+  Write-Host "  [2] Run once now      (keep this window open)"
+  if ($installed) { Write-Host "  [3] Uninstall" }
+  Write-Host ""
+  $choice = Read-Host "  Type 1, 2 or 3 and press Enter (Enter alone = 1)"
+  if (-not $choice) { $choice = "1" }
+  if ($choice -eq "1") {
+    Install-Connector
+    Write-Host ""
+    Write-Host "  Installed. The connector is now running in the background and will start"
+    Write-Host "  automatically with Windows. Go back to the website: it connects by itself."
+    Start-Sleep -Seconds 6
+    exit 0
+  }
+  if ($choice -eq "3" -and $installed) {
+    Uninstall-Connector
+    Write-Host "  Uninstalled."
+    Start-Sleep -Seconds 4
+    exit 0
+  }
+}
+
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
 try { $listener.Start() } catch {
-  Write-Host "Cannot start on port $Port. Is another connector already running?"
+  if ($IsService) { Log "Port $Port is busy; another connector is already running."; exit 1 }
+  Write-Host "Cannot start on port $Port. A connector is probably already running (installed copy?)."
   Read-Host "Press Enter to close"
   exit 1
 }
-Write-Host "InDesign connector is running on http://localhost:$Port"
-Write-Host ("Allowed site: " + ($Origins -join ", "))
-Write-Host "Keep this window open while you work. Close it to stop."
+Log "InDesign connector is running on http://localhost:$Port"
+Log ("Allowed site: " + ($Origins -join ", "))
+if (-not $IsService) { Write-Host "Keep this window open while you work. Close it to stop." }
 
 while ($listener.IsListening) {
   $ctx = $listener.GetContext()
@@ -437,6 +532,14 @@ while ($listener.IsListening) {
     $raw = $sr.ReadToEnd(); $sr.Close()
     $in = $raw | ConvertFrom-Json
     if ($Allowed -notcontains $in.cmd) { Send $ctx 400 '{"error":"unknown_cmd"}' $echo; continue }
+
+    $running = [bool](Get-Process -Name InDesign -ErrorAction SilentlyContinue)
+    if ([string]$in.cmd -eq "ping") {
+      $pc = ConvertTo-Json -Compress -InputObject (Asc ([string]$env:COMPUTERNAME))
+      Send $ctx 200 ('{"ok":true,"computer":' + $pc + ',"indesign":' + $running.ToString().ToLower() + '}') $echo
+      continue
+    }
+    if (-not $running) { Send $ctx 200 '{"error":"no_indesign"}' $echo; continue }
 
     if ([string]$in.cmd -eq "runScript") {
       $code = [string]$in.code
@@ -471,7 +574,7 @@ while ($listener.IsListening) {
     if (-not $out -or -not $out.TrimStart().StartsWith("{")) { $out = '{"error":"empty"}' }
     Send $ctx 200 $out $echo
   } catch {
-    Write-Host ("Error: " + $_.Exception.Message)
+    Log ("Error: " + $_.Exception.Message)
     try { Send $ctx 500 '{"error":"server"}' $null } catch {}
   }
 }
@@ -496,6 +599,7 @@ let busy = false;
 
 const MESSAGES = {
   no_doc: "متصل بـ InDesign — افتح مستنداً أولاً",
+  no_indesign: "برنامج الربط يعمل، لكن InDesign غير مشغّل. شغّله ثم اضغط «تحديث الألوان»",
   bad_color: "هذا اللون غير موجود في المستند الحالي",
   no_selection_color: "حدّد نصاً ملوناً بلون موجود في لوحة Swatches",
   indesign: "تعذّر تنفيذ الأمر في InDesign",
@@ -527,10 +631,11 @@ async function run(cmd, extra) {
     const res = await call(cmd, extra);
     if (!LOCAL) $("connCard").open = false;
     if (res.error) {
-      setStatus((MESSAGES[res.error] || "خطأ: " + res.error) + (res.message ? " (" + res.message + ")" : ""), res.error !== "no_doc");
+      setStatus((MESSAGES[res.error] || "خطأ: " + res.error) + (res.message ? " (" + res.message + ")" : ""), !["no_doc", "no_indesign"].includes(res.error));
     } else {
-      setStatus("متصل بـ InDesign" + (res.doc ? " — " + res.doc : ""));
+      setStatus("متصل بـ InDesign" + (res.doc ? " — " + res.doc : "") + (res.computer ? " (" + res.computer + ")" : ""));
     }
+    if (res.computer) noteComputer(res.computer);
     return res;
   } catch (e) {
     if (e.message === "token") {
@@ -623,6 +728,7 @@ document.addEventListener("keydown", e => {
 async function start() {
   const r = await run("ping");
   if (!r) return;
+  if (r.indesign === false) return setStatus(MESSAGES.no_indesign);
   await loadSwatches();
 }
 
@@ -648,7 +754,8 @@ $("dl").onclick = () => {
   }
   const head = [
     "@echo off",
-    "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$l = Get-Content -LiteralPath '%~f0' -Encoding UTF8 | Select-Object -Skip 4; Invoke-Expression ($l -join [Environment]::NewLine)\"",
+    'set "IDC_SELF=%~f0"',
+    "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$l = Get-Content -LiteralPath $env:IDC_SELF -Encoding UTF8 | Select-Object -Skip 5; $global:IDC_SRC = ($l -join [Environment]::NewLine); Invoke-Expression $global:IDC_SRC\"",
     "exit /b",
     ":: ---- PowerShell code below (do not edit) ----",
   ];
@@ -660,7 +767,7 @@ $("dl").onclick = () => {
   a.href = url; a.download = "InDesignConnector.bat";
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
-  setStatus("تم التنزيل. شغّل الملف واترك نافذته مفتوحة، وسيتصل الموقع تلقائياً.");
+  setStatus("تم التنزيل. شغّل الملف واختر 1 للتثبيت، وسيتصل الموقع تلقائياً.");
   poll();
 };
 $("pairBtn").onclick = () => {
@@ -699,6 +806,8 @@ function newId() { return Date.now().toString(36) + Math.random().toString(36).s
 
 // ---------------- التشفير والحفظ في GitHub ----------------
 const GH_KEY = "idweb.gh";
+const COMP_KEY = "idweb.computers";
+let thisComputer = null;
 let ghCfg = null;
 try { ghCfg = JSON.parse(localStorage.getItem(GH_KEY) || "null"); } catch (e) {}
 let sitePass = "";   // كلمة السر تبقى في ذاكرة الصفحة فقط ولا تُخزَّن
@@ -716,20 +825,86 @@ async function deriveKey(pass, salt) {
   return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 200000, hash: "SHA-256" },
     base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
 }
-async function encryptList(list) {
+async function encryptData(data) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveKey(sitePass, salt);
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(JSON.stringify(list))));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(JSON.stringify(data))));
   return JSON.stringify({ v: 1, salt: toB64(salt), iv: toB64(iv), data: toB64(ct) });
 }
-async function decryptList(text) {
+async function decryptData(text) {
   const o = JSON.parse(text);
   const key = await deriveKey(sitePass, fromB64(o.salt));
   const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(o.iv) }, key, fromB64(o.data));
-  const list = JSON.parse(dec.decode(pt));
-  if (!Array.isArray(list)) throw new Error("format");
-  return list;
+  const v = JSON.parse(dec.decode(pt));
+  if (Array.isArray(v)) return { scripts: v, token: null, computers: [] };   // صيغة قديمة
+  if (!v || !Array.isArray(v.scripts)) throw new Error("format");
+  return { scripts: v.scripts, token: typeof v.token === "string" ? v.token : null,
+           computers: Array.isArray(v.computers) ? v.computers : [] };
+}
+
+// ---------------- الحواسيب ----------------
+function getComputers() {
+  try { const v = JSON.parse(localStorage.getItem(COMP_KEY) || "[]"); return Array.isArray(v) ? v : []; }
+  catch (e) { return []; }
+}
+function setComputers(l) { try { localStorage.setItem(COMP_KEY, JSON.stringify(l)); } catch (e) {} }
+function mergeComputers(a, b) {
+  const m = new Map();
+  for (const c of [].concat(a || [], b || [])) {
+    if (!c || typeof c.name !== "string") continue;
+    const o = m.get(c.name);
+    if (!o || (c.last || 0) > o.last) m.set(c.name, { name: c.name, last: c.last || 0 });
+  }
+  return [...m.values()].sort((x, y) => y.last - x.last);
+}
+function renderComputers() {
+  const box = $("compList");
+  box.textContent = "";
+  const list = mergeComputers(getComputers());
+  if (!list.length) {
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = "لم يتصل أي جهاز بعد.";
+    box.append(p);
+    return;
+  }
+  for (const c of list) {
+    const row = document.createElement("div");
+    row.className = "sitem";
+    const nm = document.createElement("span");
+    nm.className = "nm";
+    nm.textContent = c.name + (c.name === thisComputer ? " (هذا الجهاز)" : "");
+    const when = document.createElement("span");
+    when.className = "empty";
+    when.textContent = c.last ? new Date(c.last).toLocaleDateString("ar") : "";
+    const del = document.createElement("button");
+    del.textContent = "حذف";
+    del.onclick = () => removeComputer(c.name);
+    row.append(nm, when, del);
+    box.append(row);
+  }
+}
+// يسجّل الجهاز المتصل؛ يرفع إلى GitHub فقط عند جهاز جديد أو مرة في اليوم
+function noteComputer(name) {
+  const list = getComputers();
+  const now = Date.now();
+  const found = list.find(c => c.name === name);
+  const push = !found || now - found.last > 86400000;
+  thisComputer = name;
+  if (found) { if (push) found.last = now; }
+  else list.push({ name, last: now });
+  setComputers(list);
+  renderComputers();
+  if (push && ghCfg && sitePass) mutate(() => {});
+}
+async function removeComputer(name) {
+  if (!confirm("حذف «" + name + "» من القائمة؟")) return;
+  setComputers(getComputers().filter(c => c.name !== name));
+  renderComputers();
+  if (ghCfg) await mutate((l, remote) => {
+    if (remote) { remote.computers = remote.computers.filter(c => c.name !== name); remote.exact = true; }
+  });
 }
 
 const ghApi = p => "https://api.github.com/repos/" + ghCfg.owner + "/" + ghCfg.repo + p;
@@ -738,18 +913,22 @@ const ghHeaders = () => ({ "Authorization": "Bearer " + ghCfg.token, "Accept": "
 
 async function ghGet() {
   const r = await fetch(ghFile() + "?t=" + Date.now(), { headers: ghHeaders(), cache: "no-store" });
-  if (r.status === 404) return { sha: null, list: [] };
+  if (r.status === 404) return { sha: null, list: [], token: null, computers: [] };
   if (!r.ok) throw new Error("http" + r.status);
   const j = await r.json();
   let text;
   if (j.content) text = dec.decode(fromB64(j.content));
   else if (j.download_url) text = await (await fetch(j.download_url, { cache: "no-store" })).text();
   else throw new Error("empty");
-  return { sha: j.sha, list: await decryptList(text) };
+  const d = await decryptData(text);
+  return { sha: j.sha, list: d.scripts, token: d.token, computers: d.computers };
 }
-async function ghPut(list, sha) {
-  const body = { message: "update scripts", content: toB64(enc.encode(await encryptList(list))) };
-  if (sha) body.sha = sha;
+async function ghPut(remote) {
+  const computers = remote.exact ? remote.computers : mergeComputers(remote.computers, getComputers());
+  const token = remote.token || TOKEN;
+  const payload = { v: 2, scripts: remote.list, token, computers };
+  const body = { message: "update scripts", content: toB64(enc.encode(await encryptData(payload))) };
+  if (remote.sha) body.sha = remote.sha;
   const r = await fetch(ghFile(), {
     method: "PUT",
     headers: Object.assign({ "Content-Type": "application/json" }, ghHeaders()),
@@ -757,7 +936,22 @@ async function ghPut(list, sha) {
   });
   if (r.status === 409 || r.status === 422) { const e = new Error("conflict"); e.conflict = true; throw e; }
   if (!r.ok) throw new Error("http" + r.status);
-  return (await r.json()).content.sha;
+  remote.sha = (await r.json()).content.sha;
+  remote.token = token;
+  remote.computers = computers;
+  return remote;
+}
+
+// يطبّق ما في GitHub على هذا المتصفح (سكريبتات، حواسيب، رمز الاقتران المشترك)
+function adoptRemote(remote) {
+  saveScripts(remote.list);
+  setComputers(remote.computers);
+  if (!LOCAL && remote.token && remote.token !== TOKEN) {
+    TOKEN = remote.token;
+    localStorage.setItem("pairToken", TOKEN);
+    $("tokenNote").hidden = false;
+  }
+  renderComputers();
 }
 
 function friendly(e) {
@@ -785,19 +979,19 @@ function mergeLists(base, extra) {
 
 // يطبّق تعديلاً على القائمة: من GitHub إن كان مربوطاً (ثم يحدّث النسخة المحلية)، وإلا محلياً
 async function mutate(fn) {
-  if (!ghCfg) { const l = loadScripts(); fn(l); return saveScripts(l); }
+  if (!ghCfg) { const l = loadScripts(); fn(l, null); return saveScripts(l); }
   setSync("جارٍ الحفظ في الموقع…");
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const { sha, list } = await ghGet();
-      fn(list);
-      await ghPut(list, sha);
-      saveScripts(list);
+      const remote = await ghGet();
+      fn(remote.list, remote);
+      await ghPut(remote);
+      adoptRemote(remote);
       setSync("تم الحفظ في الموقع ✓");
       return true;
     } catch (e) {
       if (e.conflict && attempt === 0) continue;
-      const l = loadScripts(); fn(l); saveScripts(l);   // لا نخسر التعديل
+      const l = loadScripts(); fn(l, null); saveScripts(l);   // لا نخسر التعديل
       setSync("حُفظ في المتصفح فقط، وتعذّر الحفظ في الموقع: " + friendly(e), true);
       return false;
     }
@@ -808,10 +1002,11 @@ async function pullScripts() {
   if (!ghCfg) return;
   setSync("جارٍ جلب السكريبتات من الموقع…");
   try {
-    const { list } = await ghGet();
-    saveScripts(list);
+    const remote = await ghGet();
+    if (remote.sha && !remote.token) await ghPut(remote);   // ترقية الملف القديم
+    adoptRemote(remote);
     renderScripts();
-    setSync("تمت المزامنة ✓ (" + list.length + " سكريبت)");
+    setSync("تمت المزامنة ✓ (" + remote.list.length + " سكريبت)");
   } catch (e) {
     setSync("تعذّرت المزامنة: " + friendly(e), true);
   }
@@ -843,15 +1038,17 @@ $("ghConnect").onclick = async () => {
     const info = await rr.json();
     if (info.permissions && !info.permissions.push) throw new Error("perm");
     const remote = await ghGet();
-    const merged = mergeLists(remote.list, loadScripts());
-    if (!remote.sha || merged.length !== remote.list.length) await ghPut(merged, remote.sha);
-    saveScripts(merged);
+    const before = remote.list.length;
+    remote.list = mergeLists(remote.list, loadScripts());
+    const missingPc = getComputers().some(c => !remote.computers.some(x => x.name === c.name));
+    if (!remote.sha || !remote.token || missingPc || remote.list.length !== before) await ghPut(remote);
+    adoptRemote(remote);
     localStorage.setItem(GH_KEY, JSON.stringify(cfg));
     $("ghToken").value = "";
     $("ghBox").open = false;
     showGhState();
     renderScripts();
-    setSync("تم الربط ✓ (" + merged.length + " سكريبت)");
+    setSync("تم الربط ✓ (" + remote.list.length + " سكريبت)");
   } catch (e) {
     ghCfg = previous;
     setSync("تعذّر الربط: " + friendly(e), true);
@@ -866,6 +1063,7 @@ $("ghOff").onclick = () => {
 };
 prefillGh();
 showGhState();
+renderComputers();
 
 function renderScripts() {
   const box = $("scriptList");
