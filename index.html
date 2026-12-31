@@ -40,6 +40,7 @@ kbd{font:12px monospace;background:var(--soft);border-radius:4px;padding:2px 6px
     <h1>معالجة النقاط الملونة</h1>
     <label for="lockPass">كلمة السر</label>
     <input id="lockPass" type="password" autocomplete="off">
+    <label class="chk"><input type="checkbox" id="remember"> تذكّر هذا الجهاز</label>
     <div class="row"><button id="lockBtn" class="primary">دخول</button></div>
     <div id="lockMsg"></div>
   </div>
@@ -47,7 +48,7 @@ kbd{font:12px monospace;background:var(--soft);border-radius:4px;padding:2px 6px
 
 <main id="app" hidden>
 <header><div class="bar"><h1>مركز أوامر InDesign</h1><span id="status">جارٍ الاتصال…</span>
-<nav><button data-tab="dots" class="on">معالجة النقاط</button><button data-tab="scripts">السكريبتات</button><button data-tab="conn">الربط والأجهزة</button><button data-tab="set">الإعدادات</button></nav></div></header>
+<nav><button data-tab="dots" class="on">معالجة النقاط</button><button data-tab="scripts">السكريبتات</button><button data-tab="fleet">إدارة الأجهزة</button><button data-tab="conn">الربط والأجهزة</button><button data-tab="set">الإعدادات</button></nav></div></header>
 
 <section id="tab-dots"><div class="grid"><div>
   <div class="card"><h2>البحث</h2><label for="color">لون النقاط</label><select id="color"></select>
@@ -83,6 +84,14 @@ kbd{font:12px monospace;background:var(--soft);border-radius:4px;padding:2px 6px
     <pre id="sOut"></pre></div>
 </div></section>
 
+<section id="tab-fleet" hidden>
+  <div class="card"><h2>أجهزتي</h2><p class="empty">أشّر على الأجهزة التي تستقبل الأوامر. تحتاج إلى تفعيل صندوق البريد (في «الربط والأجهزة»).</p>
+    <div id="fleet"></div><div class="row"><button id="fRefresh" class="primary">تحديث القائمة</button></div></div>
+  <div class="card"><h2>أوامر سريعة للأجهزة المؤشَّرة</h2>
+    <div class="row"><button data-q="info">المستند المفتوح</button><button data-q="save">حفظ المستند</button><button data-q="pdf">تصدير PDF إلى سطح المكتب</button></div>
+    <label for="fScript">أو سكريبت محفوظ</label><select id="fScript"></select><div class="row"><button id="fRun">تشغيله</button></div>
+    <pre id="fOut" style="white-space:pre-wrap"></pre></div>
+</section>
 <section id="tab-conn" hidden><div class="grid"><div class="card"><h2>الأجهزة</h2><div id="compList"></div></div><div>
   <details class="card" id="connCard" open><summary><b>سكريبت الربط</b></summary>
     <ol><li>نزّل السكريبت وضعه في مجلد Scripts Panel في InDesign.</li><li>شغّله من لوحة Scripts بالنقر المزدوج، ووافق على التشغيل التلقائي إن أردت.</li><li>عند أول اتصال يسألك InDesign: هل تسمح لهذا الموقع؟ تأكد من العنوان ثم وافق.</li></ol>
@@ -125,7 +134,7 @@ kbd{font:12px monospace;background:var(--soft);border-radius:4px;padding:2px 6px
     </details>
     <div id="syncStatus" class="empty"></div></div>
   <div class="card"><h2>النسخ الاحتياطي والأمان</h2>
-    <div class="row"><button id="sExport">تصدير السكريبتات</button><button id="sImport">استيراد</button><button id="lockNow">قفل الموقع</button></div>
+    <div class="row"><button id="sExport">تصدير السكريبتات</button><button id="sImport">استيراد</button><button id="lockNow">قفل الموقع ونسيان الجهاز</button></div>
     <label class="chk"><input type="checkbox" id="sConfirm" checked> اسأل قبل تشغيل أي سكريبت</label></div>
   <input type="file" id="fileJsx" accept=".jsx,.js,.txt" hidden><input type="file" id="fileImport" accept=".json" hidden>
 </section>
@@ -178,13 +187,28 @@ kbd{font:12px monospace;background:var(--soft);border-radius:4px;padding:2px 6px
         }
         return o;
     }
+    var DEV = String($.getenv("COMPUTERNAME") || $.getenv("HOSTNAME") || "PC").replace(/[^A-Za-z0-9_\-]/g, "_"), lastBeat = 0;
+    function save(name, text) {
+        var old = http("GET", "/contents/" + name, "application/vnd.github+json");
+        var sha = /"sha"\s*:\s*"([0-9a-f]+)"/.exec(old.text);
+        return http("PUT", "/contents/" + name, "application/vnd.github+json",
+            '{"message":"update","content":"' + b64(text) + '"' + (old.status === 200 && sha ? ',"sha":"' + sha[1] + '"' : "") + "}").status;
+    }
+    function beat() {   // status every 5 minutes
+        if (new Date().getTime() - lastBeat < 300000) return;
+        lastBeat = new Date().getTime();
+        var doc = app.documents.length ? app.activeDocument.name : "";
+        save("status-" + DEV + ".json", '{"name":' + S(DEV) + ',"seen":' + lastBeat + ',"doc":' + S(doc) + ',"version":' + S(app.version) + "}");
+    }
     function check() {
-        var g = http("GET", "/contents/cmd.json", "application/vnd.github.raw+json");
+        beat();
+        var g = http("GET", "/contents/cmd-" + DEV + ".json", "application/vnd.github.raw+json");
         if (g.status === 404) return;
         if (g.status !== 200) { log("read failed " + g.status); return; }
         var cmd = eval("(" + g.text + ")");           // private repository, written by your site
         if (!cmd.id || cmd.id === read(LAST) || new Date().getTime() - cmd.ts > 600000) return;
         write(LAST, cmd.id);                          // claim first: never run twice
+        if (cmd.type === "stop") { save("result-" + DEV + ".json", '{"id":' + S(cmd.id) + ',"ok":true,"result":"stopped"}'); stop(); return; }
         var out;
         try {
             var r = app.doScript(String(cmd.code), ScriptLanguage.JAVASCRIPT, undefined, UndoModes.ENTIRE_SCRIPT, "Remote script");
@@ -192,11 +216,9 @@ kbd{font:12px monospace;background:var(--soft);border-radius:4px;padding:2px 6px
         } catch (e) {
             out = '{"id":' + S(cmd.id) + ',"error":"script","message":' + S(e.message + " (line " + e.line + ")") + '}';
         }
-        var old = http("GET", "/contents/result.json", "application/vnd.github+json");
-        var m = /"sha"\s*:\s*"([0-9a-f]+)"/.exec(old.text);
-        var put = http("PUT", "/contents/result.json", "application/vnd.github+json",
-            '{"message":"result","content":"' + b64(out) + '"' + (old.status === 200 && m ? ',"sha":"' + m[1] + '"' : "") + "}");
-        log("ran " + cmd.id + ", reply " + put.status);
+        var status = save("result-" + DEV + ".json", out);
+        lastBeat = 0;
+        log("ran " + cmd.id + ", reply " + status);
     }
     var test;
     try { test = http("GET", "", "application/vnd.github+json"); } catch (e) { alert("Connection failed: " + e.message); return; }
@@ -1052,7 +1074,7 @@ function showTab(name) {
 for (const b of document.querySelectorAll("nav button")) b.onclick = () => showTab(b.dataset.tab);
 $("status").onclick = () => showTab("conn");
 $("sFilter").oninput = renderScripts;
-$("lockNow").onclick = () => location.reload();
+$("lockNow").onclick = () => { localStorage.removeItem("idweb.remember"); location.reload(); };
 $("remoteUrl").value = localStorage.getItem("idweb.remote") || "";
 $("remoteSave").onclick = () => {
   const v = $("remoteUrl").value.trim().replace(/\/+$/, "");
@@ -1067,27 +1089,97 @@ function mailCfg() { try { return JSON.parse(localStorage.getItem(MAIL_KEY)); } 
 const mailApi = (c, p) => "https://api.github.com/repos/" + c.owner + "/" + c.repo + p;
 const mailHead = (c, accept) => ({ Authorization: "Bearer " + c.token, Accept: accept || "application/vnd.github+json" });
 
-async function mailRun(x) {
-  const c = mailCfg(), id = newId();
-  const json = JSON.stringify({ id, ts: Date.now(), name: x.name, code: x.code })
-    .replace(/[\u007f-\uffff]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
-  const url = mailApi(c, "/contents/cmd.json");
-  const old = await fetch(url + "?t=" + Date.now(), { headers: mailHead(c), cache: "no-store" });
-  const body = { message: "command", content: btoa(json) };
-  if (old.ok) body.sha = (await old.json()).sha;
-  const put = await fetch(url, { method: "PUT", headers: mailHead(c), body: JSON.stringify(body) });
-  if (!put.ok) return { error: "script", message: "GitHub " + put.status };
-  $("sOut").textContent = "أُرسل الأمر، بانتظار InDesign…";
-  for (let i = 0; i < 30; i++) {
-    await new Promise(r => setTimeout(r, 3000));
-    const r = await fetch(mailApi(c, "/contents/result.json") + "?t=" + Date.now(),
-      { headers: mailHead(c, "application/vnd.github.raw+json"), cache: "no-store" });
-    if (!r.ok) continue;
-    const res = JSON.parse(await r.text());
-    if (res.id === id) return res;
-  }
-  return { error: "script", message: "لم يصل رد. تأكد أن InDesign مفتوح وسكريبت البريد يعمل (قد يُنفَّذ خلال 10 دقائق من الإرسال)" };
+const TKEY = "idweb.targets";
+const targets = () => { try { return JSON.parse(localStorage.getItem(TKEY)) || []; } catch (e) { return []; } };
+const asciiJson = o => JSON.stringify(o).replace(/[\u007f-\uffff]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+const fileUrl = (c, n) => mailApi(c, "/contents/" + n) + "?t=" + Date.now();
+async function getJson(c, n) {
+  const r = await fetch(fileUrl(c, n), { headers: mailHead(c, "application/vnd.github.raw+json"), cache: "no-store" });
+  return r.ok ? JSON.parse(await r.text()) : null;
 }
+async function fileSha(c, n) {
+  const r = await fetch(fileUrl(c, n), { headers: mailHead(c), cache: "no-store" });
+  return r.ok ? (await r.json()).sha : null;
+}
+// يرسل أمراً إلى كل جهاز مؤشَّر ثم ينتظر الردود
+async function sendTo(devs, cmd) {
+  const c = mailCfg(), waiting = new Map(), lines = [];
+  for (const d of devs) {
+    const id = newId(), name = "cmd-" + d + ".json", sha = await fileSha(c, name);
+    const body = { message: "command", content: btoa(asciiJson(Object.assign({ id, ts: Date.now() }, cmd))) };
+    if (sha) body.sha = sha;
+    const put = await fetch(mailApi(c, "/contents/" + name), { method: "PUT", headers: mailHead(c), body: JSON.stringify(body) });
+    if (put.ok) waiting.set(d, id); else lines.push(d + ": GitHub " + put.status);
+  }
+  for (let i = 0; i < 30 && waiting.size; i++) {
+    await new Promise(r => setTimeout(r, 3000));
+    for (const [d, id] of waiting) {
+      const res = await getJson(c, "result-" + d + ".json");
+      if (res && res.id === id) { lines.push(d + ": " + (res.error ? "خطأ: " + res.message : res.result || "تم")); waiting.delete(d); }
+    }
+  }
+  for (const d of waiting.keys()) lines.push(d + ": لم يصل رد (قد ينفَّذ خلال 10 دقائق)");
+  return lines.join("\n");
+}
+async function mailRun(x) {
+  const devs = targets();
+  if (!devs.length) return { error: "script", message: "أشّر على جهاز من قسم «إدارة الأجهزة» أولاً" };
+  $("sOut").textContent = "أُرسل الأمر، بانتظار الرد…";
+  return { ok: true, result: await sendTo(devs, { name: x.name, code: x.code }) };
+}
+async function loadFleet() {
+  const c = mailCfg(), box = $("fleet");
+  if (!c) { box.textContent = "أعدّ صندوق البريد أولاً."; return; }
+  box.textContent = "جارٍ التحميل…";
+  try {
+    const r = await fetch(fileUrl(c, ""), { headers: mailHead(c), cache: "no-store" });
+    if (!r.ok) { box.textContent = "GitHub " + r.status; return; }
+    const names = (await r.json()).map(f => f.name).filter(n => /^status-.+\.json$/.test(n));
+    const list = (await Promise.all(names.map(n => getJson(c, n)))).filter(Boolean);
+    box.textContent = list.length ? "" : "لا توجد أجهزة. شغّل سكريبت البريد الجديد على الحاسوب.";
+    for (const d of list) {
+      const row = document.createElement("div"); row.className = "sitem";
+      const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = targets().includes(d.name);
+      chk.onchange = () => localStorage.setItem(TKEY, JSON.stringify(targets().filter(n => n !== d.name).concat(chk.checked ? [d.name] : [])));
+      const nm = document.createElement("span"); nm.className = "nm";
+      const on = Date.now() - d.seen < 660000;
+      nm.textContent = (on ? "🟢 " : "⚪ ") + d.name + " — " + (d.doc || "لا مستند") + " — InDesign " + d.version + " — آخر ظهور " + new Date(d.seen).toLocaleString("ar");
+      const btn = (t, f) => { const x = document.createElement("button"); x.textContent = t; x.onclick = f; return x; };
+      row.append(chk, nm,
+        btn("إيقاف", async () => { if (confirm("إيقاف صندوق البريد على " + d.name + "؟ لن يمكنك تشغيله من بعيد.")) $("fOut").textContent = await sendTo([d.name], { type: "stop" }); }),
+        btn("حذف", async () => {
+          if (!confirm("حذف " + d.name + " من القائمة؟")) return;
+          for (const n of ["status-", "cmd-", "result-"].map(p => p + d.name + ".json")) {
+            const sha = await fileSha(c, n);
+            if (sha) await fetch(mailApi(c, "/contents/" + n), { method: "DELETE", headers: mailHead(c), body: JSON.stringify({ message: "remove", sha }) });
+          }
+          localStorage.setItem(TKEY, JSON.stringify(targets().filter(n => n !== d.name)));
+          loadFleet();
+        }));
+      box.append(row);
+    }
+  } catch (e) { box.textContent = "تعذّر الاتصال بـ GitHub"; }
+}
+const QUICK = {
+  info: "app.documents.length ? app.activeDocument.name : 'no document';",
+  save: "app.activeDocument.save(); app.activeDocument.name;",
+  pdf: "var d = app.activeDocument, f = new File(Folder.desktop + '/' + d.name.replace(/\\.indd$/i, '') + '.pdf'); d.exportFile(ExportFormat.PDF_TYPE, f); f.fsName;",
+};
+async function fleetRun(name, code) {
+  if (!mailCfg() || !targets().length) return ($("fOut").textContent = "أشّر على جهاز واحد على الأقل");
+  if (!confirm("تنفيذ «" + name + "» على: " + targets().join("، ") + "؟")) return;
+  $("fOut").textContent = "جارٍ الإرسال…";
+  try { $("fOut").textContent = await sendTo(targets(), { name, code }); }
+  catch (e) { $("fOut").textContent = "تعذّر الاتصال بـ GitHub"; }
+}
+for (const b of document.querySelectorAll("[data-q]")) b.onclick = () => fleetRun(b.textContent, QUICK[b.dataset.q]);
+$("fRefresh").onclick = loadFleet;
+$("fRun").onclick = () => { const s = loadScripts().find(x => x.id === $("fScript").value); if (s) fleetRun(s.name, s.code); };
+document.querySelector('[data-tab="fleet"]').addEventListener("click", () => {
+  $("fScript").textContent = "";
+  for (const s of loadScripts()) $("fScript").add(new Option(s.name, s.id));
+  loadFleet();
+});
 
 {
   const c = mailCfg() || {};
@@ -1125,6 +1217,7 @@ async function tryUnlock() {
     const hash = await sha($("lockPass").value);
     if (hash === PASS_HASH) {
       sitePass = $("lockPass").value;
+      if ($("remember").checked) localStorage.setItem("idweb.remember", sitePass);
       $("lockPass").value = "";
       return openSite();
     }
@@ -1137,6 +1230,10 @@ async function tryUnlock() {
 $("lockBtn").onclick = tryUnlock;
 $("lockPass").addEventListener("keydown", e => { if (e.key === "Enter") tryUnlock(); });
 $("lockPass").focus();
+(async () => {   // جهاز محفوظ: ادخل مباشرة
+  const saved = localStorage.getItem("idweb.remember");
+  if (saved && await sha(saved) === PASS_HASH) { sitePass = saved; openSite(); }
+})();
 </script>
 </body>
 </html>
