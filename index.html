@@ -1179,22 +1179,31 @@ $("fRefresh").onclick = loadFleet;
 $("mShare").onclick = async () => {
   const c = mailCfg();
   if (!c) return setStatus("أعدّ صندوق البريد في هذا المتصفح أولاً", true);
+  if (!ghCfg) { showTab("set"); $("ghBox").open = true; return setStatus("اربط GitHub هنا مرة واحدة، ثم أعد الضغط على المشاركة", true); }
   const phrase = prompt("اختر عبارة سرية للمشاركة (14 حرفاً على الأقل، غير كلمة سر الموقع)");
   if (!phrase) return;
   if (phrase.length < 14) return setStatus("العبارة قصيرة: 14 حرفاً على الأقل", true);
   const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveKey(phrase, salt);
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(JSON.stringify(c))));
-  download("fleet.enc.json", JSON.stringify({ salt: toB64(salt), iv: toB64(iv), data: toB64(ct) }), "application/json");
-  setStatus("نُزّل fleet.enc.json. ارفعه إلى مستودع موقعك بجانب index.html");
+  const text = JSON.stringify({ salt: toB64(salt), iv: toB64(iv), data: toB64(ct) });
+  try {   // الرفع من الصفحة مباشرة إلى مستودع الموقع
+    const url = ghApi("/contents/fleet.enc.json");
+    const old = await fetch(url + "?t=" + Date.now(), { headers: ghHeaders(), cache: "no-store" });
+    const body = { message: "share devices", content: toB64(enc.encode(text)) };
+    if (old.ok) body.sha = (await old.json()).sha;
+    const r = await fetch(url, { method: "PUT", headers: ghHeaders(), body: JSON.stringify(body) });
+    setStatus(r.ok ? "تمت المشاركة. افتح الموقع من أي متصفح بعد دقيقتين" : "تعذّرت المشاركة (GitHub " + r.status + ")", !r.ok);
+  } catch (e) { setStatus("لا يوجد اتصال بـ GitHub", true); }
 };
-$("mRestore").onclick = async () => {
+$("mRestore").onclick = () => restoreFleet(false);
+async function restoreFleet(quiet) {
   let o;
   try {
     const r = await fetch("fleet.enc.json?t=" + Date.now(), { cache: "no-store" });
-    if (!r.ok) return setStatus("لا يوجد ملف مشاركة في الموقع بعد", true);
+    if (!r.ok) return quiet || setStatus("لا يوجد ملف مشاركة في الموقع بعد", true);
     o = JSON.parse(await r.text());
-  } catch (e) { return setStatus("تعذّر جلب ملف المشاركة", true); }
+  } catch (e) { return quiet || setStatus("تعذّر جلب ملف المشاركة", true); }
   const phrase = prompt("العبارة السرية للمشاركة");
   if (!phrase) return;
   try {
@@ -1206,7 +1215,7 @@ $("mRestore").onclick = async () => {
     setStatus("تم الاسترجاع");
     loadFleet();
   } catch (e) { setStatus("العبارة السرية غير صحيحة", true); }
-};
+}
 $("fRun").onclick = () => { const s = loadScripts().find(x => x.id === $("fScript").value); if (s) fleetRun(s.name, s.code); };
 document.querySelector('[data-tab="fleet"]').addEventListener("click", () => {
   $("fScript").textContent = "";
@@ -1242,6 +1251,7 @@ function openSite() {
   $("app").hidden = false;
   if (!TOKEN) { TOKEN = newToken(); }
   pullScripts().finally(boot);
+  if (!mailCfg()) restoreFleet(true);
 }
 async function tryUnlock() {
   const msg = $("lockMsg");
