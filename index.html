@@ -86,7 +86,8 @@ kbd{font:12px monospace;background:var(--soft);border-radius:4px;padding:2px 6px
 
 <section id="tab-fleet" hidden>
   <div class="card"><h2>أجهزتي</h2><p class="empty">أشّر على الأجهزة التي تستقبل الأوامر. تحتاج إلى تفعيل صندوق البريد (في «الربط والأجهزة»).</p>
-    <div id="fleet"></div><div class="row"><button id="fRefresh" class="primary">تحديث القائمة</button></div></div>
+    <div id="fleet"></div>
+    <div class="row"><button id="mRestore">استرجاع أجهزتي في هذا المتصفح</button><button id="mShare">مشاركتها مع كل المتصفحات</button></div><div class="row"><button id="fRefresh" class="primary">تحديث القائمة</button></div></div>
   <div class="card"><h2>أوامر سريعة للأجهزة المؤشَّرة</h2>
     <div class="row"><button data-q="info">المستند المفتوح</button><button data-q="save">حفظ المستند</button><button data-q="pdf">تصدير PDF إلى سطح المكتب</button></div>
     <label for="fScript">أو سكريبت محفوظ</label><select id="fScript"></select><div class="row"><button id="fRun">تشغيله</button></div>
@@ -1129,7 +1130,7 @@ async function mailRun(x) {
 }
 async function loadFleet() {
   const c = mailCfg(), box = $("fleet");
-  if (!c) { box.textContent = "أعدّ صندوق البريد أولاً."; return; }
+  if (!c) { box.textContent = "اضغط «استرجاع أجهزتي في هذا المتصفح»، أو أعدّ صندوق البريد من «الربط والأجهزة»."; return; }
   box.textContent = "جارٍ التحميل…";
   try {
     const r = await fetch(fileUrl(c, ""), { headers: mailHead(c), cache: "no-store" });
@@ -1174,6 +1175,38 @@ async function fleetRun(name, code) {
 }
 for (const b of document.querySelectorAll("[data-q]")) b.onclick = () => fleetRun(b.textContent, QUICK[b.dataset.q]);
 $("fRefresh").onclick = loadFleet;
+// بيانات صندوق البريد في ملف مشفّر بعبارة سرية مستقلة عن كلمة سر الموقع
+$("mShare").onclick = async () => {
+  const c = mailCfg();
+  if (!c) return setStatus("أعدّ صندوق البريد في هذا المتصفح أولاً", true);
+  const phrase = prompt("اختر عبارة سرية للمشاركة (14 حرفاً على الأقل، غير كلمة سر الموقع)");
+  if (!phrase) return;
+  if (phrase.length < 14) return setStatus("العبارة قصيرة: 14 حرفاً على الأقل", true);
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(phrase, salt);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(JSON.stringify(c))));
+  download("fleet.enc.json", JSON.stringify({ salt: toB64(salt), iv: toB64(iv), data: toB64(ct) }), "application/json");
+  setStatus("نُزّل fleet.enc.json. ارفعه إلى مستودع موقعك بجانب index.html");
+};
+$("mRestore").onclick = async () => {
+  let o;
+  try {
+    const r = await fetch("fleet.enc.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) return setStatus("لا يوجد ملف مشاركة في الموقع بعد", true);
+    o = JSON.parse(await r.text());
+  } catch (e) { return setStatus("تعذّر جلب ملف المشاركة", true); }
+  const phrase = prompt("العبارة السرية للمشاركة");
+  if (!phrase) return;
+  try {
+    const key = await deriveKey(phrase, fromB64(o.salt));
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(o.iv) }, key, fromB64(o.data));
+    const c = Object.assign(JSON.parse(dec.decode(pt)), { on: true });
+    localStorage.setItem(MAIL_KEY, JSON.stringify(c));
+    $("mOwner").value = c.owner; $("mRepo").value = c.repo; $("mailOn").checked = true;
+    setStatus("تم الاسترجاع");
+    loadFleet();
+  } catch (e) { setStatus("العبارة السرية غير صحيحة", true); }
+};
 $("fRun").onclick = () => { const s = loadScripts().find(x => x.id === $("fScript").value); if (s) fleetRun(s.name, s.code); };
 document.querySelector('[data-tab="fleet"]').addEventListener("click", () => {
   $("fScript").textContent = "";
